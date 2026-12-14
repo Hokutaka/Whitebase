@@ -111,7 +111,7 @@ Ryzen 9 5950X、[Cerune 4137e87a](https://github.com/Cerune-Lang/Cerune/commit/4
 | Native Object · SSA + `ssa-sccp-v1` | 14.35 | 10.92 | 10.91 | 9.42 |
 | Native Object · SSA + `ssa-licm-v1` | 12.30 | 10.94 | 10.96 | 9.76 |
 
-1 万回を 1 組とし、3 組の準備運転後に 10 組を計測します。各組の最後の値を計測後に照合します。1 回あたりの最小値は切り捨て、最大値は切り上げ、平均は合計時間を 10 万で割ります。1 組でも 0 ns なら `TooFastToMeasure` です。
+1 万回を 1 組とし、3 組の準備運転後に 10 組を計測します。各組で時計を止めた直後に、最後の値を参照値と照合します。実行時間の合計・最短・最長と、不一致の件数・最大絶対誤差をその場で更新するので、組数を増やしても集計用のメモリは一定です。1 回あたりの最小値は切り捨て、最大値は切り上げ、平均は合計時間を 10 万で割ります。1 組でも 0 ns なら `TooFastToMeasure` です。
 
 `prepare_add_scalar_f64` は計測前に登録先を検索して、演算の対応状況と利用可否を確認します。表の時間には、選んだ関数の呼出し、引数の受渡し、戻り値の取得が含まれます。WAT はストアのロックも含みます。この例では `f64` の引数を直接足します。定数だけで計算できる式、整数のコピー、分岐、ループがないため、5 通りの SSA の時間差は実行のばらつきとして読んでください。コピー除去の効果は [2 つの整数を交換する例](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/docs/design/ssa-copy-elimination.ja.md) で測れます。定数伝播が効く場合は [パケットの標本数を集計する例](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/docs/design/ssa-sccp.ja.md) を使います。Cerune 内でループの所要時間を測る場合は [std:time の例](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/experiments/timing/README.md) を参照してください。
 

@@ -317,8 +317,8 @@ impl Runner {
         }
 
         let measured_iterations = config.measured_iterations.min(MAX_ITERATIONS);
-        let mut durations = Vec::with_capacity(measured_iterations);
-        let mut results = Vec::with_capacity(measured_iterations);
+        let mut timings = Timings::default();
+        let mut comparison = ComparisonSummary::empty();
         let mut output = None;
 
         for _ in 0..measured_iterations {
@@ -331,16 +331,19 @@ impl Runner {
                 }
             }
 
-            durations.push(started_at.elapsed());
-            results.push(output.expect("nonempty scalar batch"));
+            timings.record(started_at.elapsed());
+            comparison.record_f64(
+                output.expect("nonempty scalar batch"),
+                reference_result,
+                config.absolute_tolerance_f64,
+            );
         }
-        let expected = vec![reference_result; measured_iterations];
 
         BackendRunResult {
             backend,
             status: BackendRunStatus::Completed {
-                timing: summarize_scalar_batch_timings(&durations, SCALAR_F64_BATCH_SIZE),
-                comparison: compare_outputs_f64(&results, &expected, config.absolute_tolerance_f64),
+                timing: timings.summary(SCALAR_F64_BATCH_SIZE),
+                comparison,
             },
         }
     }
@@ -376,7 +379,7 @@ impl Runner {
         }
 
         let measured_iterations = config.measured_iterations.min(MAX_ITERATIONS);
-        let mut durations = Vec::with_capacity(MAX_ITERATIONS);
+        let mut timings = Timings::default();
 
         for _ in 0..measured_iterations {
             let started_at = Instant::now();
@@ -392,13 +395,13 @@ impl Runner {
                 return failed_backend_result(backend, error);
             }
 
-            durations.push(elapsed);
+            timings.record(elapsed);
         }
 
         BackendRunResult {
             backend,
             status: BackendRunStatus::Completed {
-                timing: summarize_timings(&durations),
+                timing: timings.summary(1),
                 comparison: compare_outputs_f32(
                     &output,
                     reference_output,
@@ -439,7 +442,7 @@ impl Runner {
         }
 
         let measured_iterations = config.measured_iterations.min(MAX_ITERATIONS);
-        let mut durations = Vec::with_capacity(MAX_ITERATIONS);
+        let mut timings = Timings::default();
 
         for _ in 0..measured_iterations {
             let started_at = Instant::now();
@@ -455,13 +458,13 @@ impl Runner {
                 return failed_backend_result(backend, error);
             }
 
-            durations.push(elapsed);
+            timings.record(elapsed);
         }
 
         BackendRunResult {
             backend,
             status: BackendRunStatus::Completed {
-                timing: summarize_timings(&durations),
+                timing: timings.summary(1),
                 comparison: compare_outputs_f64(
                     &output,
                     reference_output,
@@ -494,7 +497,7 @@ impl Runner {
         }
 
         let measured_iterations = config.measured_iterations.min(MAX_ITERATIONS);
-        let mut durations = Vec::with_capacity(MAX_ITERATIONS);
+        let mut timings = Timings::default();
         let mut output = None;
 
         for _ in 0..measured_iterations {
@@ -507,7 +510,7 @@ impl Runner {
                 Err(error) => return failed_backend_result(backend, error),
             }
 
-            durations.push(elapsed);
+            timings.record(elapsed);
         }
 
         let output = output.expect("measured iterations are validated");
@@ -515,7 +518,7 @@ impl Runner {
         BackendRunResult {
             backend,
             status: BackendRunStatus::Completed {
-                timing: summarize_timings(&durations),
+                timing: timings.summary(1),
                 comparison: compare_outputs_f64(
                     std::slice::from_ref(&output),
                     std::slice::from_ref(&reference_result),
@@ -656,60 +659,41 @@ fn failed_backend_result(backend: BackendKind, error: ComputeError) -> BackendRu
     }
 }
 
-fn summarize_scalar_batch_timings(durations: &[Duration], batch_size: usize) -> TimingMeasurement {
-    if durations.iter().any(Duration::is_zero) {
-        return TimingMeasurement::TooFastToMeasure;
-    }
-
-    let total = durations.iter().copied().sum::<Duration>();
-    let minimum = durations
-        .iter()
-        .copied()
-        .min()
-        .expect("measured iterations are validated");
-    let maximum = durations
-        .iter()
-        .copied()
-        .max()
-        .expect("measured iterations are validated");
-
-    let total_nanoseconds = total.as_nanos();
-    let total_calls = durations.len() * batch_size;
-
-    TimingMeasurement::Measured(TimingSummary {
-        iterations: total_calls,
-        total_nanoseconds,
-        minimum_nanoseconds: minimum.as_nanos() / batch_size as u128,
-        maximum_nanoseconds: maximum.as_nanos().div_ceil(batch_size as u128),
-        mean_nanoseconds: total_nanoseconds as f64 / total_calls as f64,
-    })
+// Update these counters only after the timed operation has finished.
+#[derive(Default)]
+struct Timings {
+    samples: usize,
+    total: u128,
+    minimum: u128,
+    maximum: u128,
 }
 
-fn summarize_timings(durations: &[Duration]) -> TimingMeasurement {
-    if durations.iter().any(Duration::is_zero) {
-        return TimingMeasurement::TooFastToMeasure;
+impl Timings {
+    fn record(&mut self, elapsed: Duration) {
+        let ns = elapsed.as_nanos();
+        self.total += ns;
+        self.minimum = if self.samples == 0 {
+            ns
+        } else {
+            self.minimum.min(ns)
+        };
+        self.maximum = self.maximum.max(ns);
+        self.samples += 1;
     }
 
-    let total = durations.iter().copied().sum::<Duration>();
-    let minimum = durations
-        .iter()
-        .copied()
-        .min()
-        .expect("measured iterations are validated");
-    let maximum = durations
-        .iter()
-        .copied()
-        .max()
-        .expect("measured iterations are validated");
-    let total_nanoseconds = total.as_nanos();
-
-    TimingMeasurement::Measured(TimingSummary {
-        iterations: durations.len(),
-        total_nanoseconds,
-        minimum_nanoseconds: minimum.as_nanos(),
-        maximum_nanoseconds: maximum.as_nanos(),
-        mean_nanoseconds: total_nanoseconds as f64 / durations.len() as f64,
-    })
+    fn summary(&self, batch_size: usize) -> TimingMeasurement {
+        if self.minimum == 0 {
+            return TimingMeasurement::TooFastToMeasure;
+        }
+        let iterations = self.samples * batch_size;
+        TimingMeasurement::Measured(TimingSummary {
+            iterations,
+            total_nanoseconds: self.total,
+            minimum_nanoseconds: self.minimum / batch_size as u128,
+            maximum_nanoseconds: self.maximum.div_ceil(batch_size as u128),
+            mean_nanoseconds: self.total as f64 / iterations as f64,
+        })
+    }
 }
 
 fn compare_outputs_f32(actual: &[f32], reference: &[f32], tolerance: f32) -> ComparisonSummary {
@@ -745,11 +729,16 @@ fn compare_outputs_f32(actual: &[f32], reference: &[f32], tolerance: f32) -> Com
     }
 }
 
-fn compare_outputs_f64(actual: &[f64], reference: &[f64], tolerance: f64) -> ComparisonSummary {
-    let mut mismatch_count = 0;
-    let mut maximum_absolute_error = 0.0_f64;
+impl ComparisonSummary {
+    fn empty() -> Self {
+        Self {
+            matches_reference: true,
+            mismatch_count: 0,
+            maximum_absolute_error: 0.0,
+        }
+    }
 
-    for (&actual_value, &reference_value) in actual.iter().zip(reference) {
+    fn record_f64(&mut self, actual_value: f64, reference_value: f64, tolerance: f64) {
         let exact_match = actual_value.to_bits() == reference_value.to_bits();
         let both_nan = actual_value.is_nan() && reference_value.is_nan();
         let absolute_error = if exact_match || both_nan {
@@ -760,21 +749,24 @@ fn compare_outputs_f64(actual: &[f64], reference: &[f64], tolerance: f64) -> Com
             f64::INFINITY
         };
 
-        maximum_absolute_error = maximum_absolute_error.max(absolute_error);
+        self.maximum_absolute_error = self.maximum_absolute_error.max(absolute_error);
 
         let within_tolerance =
             actual_value.is_finite() && reference_value.is_finite() && absolute_error <= tolerance;
 
         if !exact_match && !both_nan && !within_tolerance {
-            mismatch_count += 1;
+            self.matches_reference = false;
+            self.mismatch_count += 1;
         }
     }
+}
 
-    ComparisonSummary {
-        matches_reference: mismatch_count == 0,
-        mismatch_count,
-        maximum_absolute_error,
+fn compare_outputs_f64(actual: &[f64], reference: &[f64], tolerance: f64) -> ComparisonSummary {
+    let mut summary = ComparisonSummary::empty();
+    for (&a, &b) in actual.iter().zip(reference) {
+        summary.record_f64(a, b, tolerance);
     }
+    summary
 }
 
 #[cfg(test)]
@@ -861,6 +853,14 @@ mod tests {
         ));
     }
 
+    fn summarize_timings(durations: &[Duration]) -> TimingMeasurement {
+        let mut timings = Timings::default();
+        for &d in durations {
+            timings.record(d);
+        }
+        timings.summary(1)
+    }
+
     #[test]
     fn reports_timing_as_too_fast_when_any_sample_is_zero() {
         let durations = [
@@ -889,7 +889,9 @@ mod tests {
 
     #[test]
     fn scalar_batch_bounds_include_fractional_nanoseconds() {
-        let time = super::summarize_scalar_batch_timings(&[std::time::Duration::from_nanos(37)], 2);
+        let mut timings = Timings::default();
+        timings.record(Duration::from_nanos(37));
+        let time = timings.summary(2);
         let crate::TimingMeasurement::Measured(t) = time else {
             panic!()
         };
@@ -901,6 +903,56 @@ mod tests {
             ),
             (18, 18.5, 19)
         );
+    }
+
+    #[test]
+    fn scalar_samples_keep_early_errors_and_time_every_batch() {
+        let mut timings = Timings::default();
+        let mut comparison = ComparisonSummary::empty();
+        for (ns, output) in [(49, 4.0), (33, 1.5), (41, 2.0)] {
+            timings.record(Duration::from_nanos(ns));
+            comparison.record_f64(output, 2.0, 0.5);
+        }
+        assert_eq!(
+            timings.summary(2),
+            TimingMeasurement::Measured(TimingSummary {
+                iterations: 6,
+                total_nanoseconds: 123,
+                minimum_nanoseconds: 16,
+                maximum_nanoseconds: 25,
+                mean_nanoseconds: 20.5
+            })
+        );
+        assert!(!comparison.matches_reference);
+        assert_eq!(comparison.mismatch_count, 1);
+        assert_eq!(comparison.maximum_absolute_error, 2.0);
+        timings.record(Duration::ZERO);
+        assert_eq!(timings.summary(2), TimingMeasurement::TooFastToMeasure);
+    }
+
+    #[test]
+    fn scalar_measurement_checks_the_limit_before_preparing_a_backend() {
+        for count in [MAX_ITERATIONS + 1, usize::MAX] {
+            let config = RunnerConfig {
+                measured_iterations: count,
+                ..RunnerConfig::default()
+            };
+            assert!(matches!(
+                Runner::new().measure_add_scalar_f64(1.0, 2.0, &[], &config),
+                Err(RunnerError::MeasuredIterationsTooLarge {
+                    maximum: MAX_ITERATIONS
+                })
+            ));
+        }
+        let mut timings = Timings::default();
+        for _ in 0..MAX_ITERATIONS {
+            timings.record(Duration::from_nanos(1));
+        }
+        let TimingMeasurement::Measured(t) = timings.summary(SCALAR_F64_BATCH_SIZE) else {
+            panic!()
+        };
+        assert_eq!(t.iterations, MAX_ITERATIONS * SCALAR_F64_BATCH_SIZE);
+        assert_eq!(t.total_nanoseconds, MAX_ITERATIONS as u128);
     }
 
     #[test]
