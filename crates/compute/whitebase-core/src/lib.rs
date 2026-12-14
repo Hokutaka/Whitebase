@@ -244,10 +244,16 @@ fn add_cerune_variants(backends: &mut Vec<Box<dyn ComputeBackend>>) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        for backend in CeruneAsmBackend::ssa_backends() {
+        for backend in CeruneAsmBackend::ssa_backends()
+            .into_iter()
+            .chain(CeruneAsmBackend::register_reuse_backends())
+        {
             backends.push(Box::new(backend));
         }
-        for backend in CeruneNativeBackend::ssa_backends() {
+        for backend in CeruneNativeBackend::ssa_backends()
+            .into_iter()
+            .chain(CeruneNativeBackend::register_reuse_backends())
+        {
             backends.push(Box::new(backend));
         }
     }

@@ -730,7 +730,7 @@ dependencies = [
 [[package]]
 name = "cerune-lang"
 version = "0.11.0"
-source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=46c946f9a1e92cd9f10e700d9c0002c1007d4097#46c946f9a1e92cd9f10e700d9c0002c1007d4097"
+source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=4137e87aba321db6d0370c1874f0c050e21f1803#4137e87aba321db6d0370c1874f0c050e21f1803"
 dependencies = [
  "cap-fs-ext",
  "cap-std",

@@ -48,7 +48,8 @@ flowchart TB
             CppAdapter["whitebase-cpp-adapter"]
             AsmAdapter["whitebase-asm-adapter"]
             WindowsGnuAdapter["whitebase-windows-gnu-adapter"]
-            CeruneVmAdapter["whitebase-cerune-vm-adapter"]
+            CeruneVmAdapter["whitebase-cerune-vm-adapter<br/>HIR / MIR / SSA / VM"]
+            CeruneCode["whitebase-cerune-*-adapter<br/>c / llvm / qbe / wat / asm / native"]
         end
     end
 
@@ -75,7 +76,7 @@ flowchart TB
     %% external dependency
     %% ========================================================
 
-    Cerune["Hokutaka/Cerune<br/>cerune-lang<br/>bytecode / VM"]
+    Cerune["Cerune-Lang/Cerune<br/>cerune-lang"]
 
     %% ========================================================
     %% tools/
@@ -121,6 +122,7 @@ flowchart TB
     Bridge --> AsmAdapter
     Bridge --> WindowsGnuAdapter
     Bridge --> CeruneVmAdapter
+    Bridge --> CeruneCode
 
     CppAdapter --> NativeCpp
     CppAdapter --> NativeLinux
@@ -130,6 +132,7 @@ flowchart TB
 
     WindowsGnuAdapter --> NativeWindowsGnu
     CeruneVmAdapter --> Cerune
+    CeruneCode --> Cerune
 
     %% ========================================================
     %% FFI
