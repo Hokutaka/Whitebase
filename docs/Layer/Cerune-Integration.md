@@ -1,18 +1,19 @@
-# Cerune の同じ関数を 15 通りで比較する
+# Cerune の同じ関数を 18 通りで比較する
 
 [English](Cerune-Integration.en.md) · [入力](../../crates/backend/integration/add_scalar_f64.ceru) · [実行例](../../crates/compute/whitebase-runner/examples/cerune_routes.rs)
 
-`add(lhs: f64, rhs: f64)` の計算結果が、どの経路で呼んでも同じになるか確認します。実行器が 4 種類、定数畳み込みを有効にした SSA が 1 通り、生成したコードを呼ぶ方法が 10 通りです。
+`add(lhs: f64, rhs: f64)` の計算結果が、どの経路で呼んでも同じになるか確認します。実行器が 4 種類、定数畳み込みまたはコピー除去を選ぶ SSA が 2 通り、生成したコードを呼ぶ方法が 12 通りです。
 
 ```text
 add_scalar_f64.ceru
   └─ Cerune HIR
-       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1
+       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1 / SSA + ssa-copy-elim-v1
        ├─ bytecode → VM
        ├─ C / LLVM / QBE → shared library
        ├─ MIR ─┬─ directly ──────────────────────┐
        │       ├─ SSA → MIR ─────────────────────┼─ ASM / Native Object → shared library
-       │       └─ SSA → ssa-const-fold-v1 → MIR ─┘
+       │       ├─ SSA → ssa-const-fold-v1 → MIR ─┤
+       │       └─ SSA → ssa-copy-elim-v1 → MIR ──┘
        └─ WAT library → wasmi
                  ↓
         ComputeBackend::add_scalar_f64(lhs, rhs)
@@ -58,28 +59,31 @@ cargo run --locked --release -p whitebase-runner --example cerune_routes
 
 ## 1 呼出しあたりの平均時間
 
-Ryzen 9 5950X、[Cerune 868ee4ec](https://github.com/Cerune-Lang/Cerune/commit/868ee4ec41db1327cff63a7174f711fc68ad5cdd)、Release ビルドで各 1 セットの実測例です。Windows x64 は Rust 1.98.0、Linux x64 は WSL Ubuntu、Rust 1.97.1、LLVM 用 Clang 18 を使いました。
+Ryzen 9 5950X、[Cerune 966380a7](https://github.com/Cerune-Lang/Cerune/commit/966380a72d9f02a97a99e82a0f3846c247d0a8f1)、Release ビルドで各 1 セットの実測例です。Windows x64 は Rust 1.98.0、Linux x64 は WSL Ubuntu、Rust 1.97.1、LLVM 用 Clang 18 を使いました。
 
 | 経路 | Windows ns | Linux ns |
 | --- | ---: | ---: |
-| HIR | 845.77 | 634.03 |
-| MIR | 512.15 | 352.19 |
-| SSA | 579.63 | 410.83 |
-| SSA + `ssa-const-fold-v1` | 579.31 | 409.76 |
-| VM | 455.09 | 288.14 |
-| C | 3.92 | 4.01 |
-| LLVM | 5.16 | 5.18 |
-| QBE | 7.26 | 6.41 |
-| WAT | 105.37 | 92.00 |
-| ASM | 10.85 | 9.62 |
-| ASM + SSA | 12.45 | 10.83 |
-| ASM + SSA + `ssa-const-fold-v1` | 12.47 | 10.95 |
-| Native Object | 11.44 | 9.40 |
-| Native Object + SSA | 12.32 | 10.81 |
-| Native Object + SSA + `ssa-const-fold-v1` | 12.23 | 10.87 |
+| HIR | 841.02 | 653.62 |
+| MIR | 492.92 | 369.01 |
+| SSA | 578.75 | 411.94 |
+| SSA + `ssa-const-fold-v1` | 576.60 | 409.75 |
+| SSA + `ssa-copy-elim-v1` | 578.46 | 408.41 |
+| VM | 437.32 | 286.31 |
+| C | 3.95 | 3.97 |
+| LLVM | 5.13 | 5.18 |
+| QBE | 7.28 | 6.45 |
+| WAT | 104.35 | 95.24 |
+| ASM | 10.68 | 9.47 |
+| ASM + SSA | 12.28 | 10.88 |
+| ASM + SSA + `ssa-const-fold-v1` | 12.36 | 10.91 |
+| ASM + SSA + `ssa-copy-elim-v1` | 12.26 | 12.30 |
+| Native Object | 10.69 | 9.33 |
+| Native Object + SSA | 12.24 | 10.88 |
+| Native Object + SSA + `ssa-const-fold-v1` | 12.24 | 10.91 |
+| Native Object + SSA + `ssa-copy-elim-v1` | 12.21 | 10.91 |
 
 1 万回を 1 組とし、3 組の準備運転後に 10 組を計測します。各組の最後の値を計測後に照合します。1 回あたりの最小値は切り捨て、最大値は切り上げ、平均は合計時間を 10 万で割ります。1 組でも 0 ns なら `TooFastToMeasure` です。
 
-`prepare_add_scalar_f64` は計測前に登録先を検索して、演算の対応状況と利用可否を確認します。表の時間には、選んだ関数の呼出し、引数の受渡し、戻り値の取得が含まれます。WAT はストアのロックも含みます。この例の両項は引数なので SSA の定数畳み込みの効果を示す用途には向きません。Cerune 内でループの所要時間を測る場合は [std:time の例](https://github.com/Cerune-Lang/Cerune/blob/868ee4ec41db1327cff63a7174f711fc68ad5cdd/experiments/timing/README.md) を参照してください。
+`prepare_add_scalar_f64` は計測前に登録先を検索して、演算の対応状況と利用可否を確認します。表の時間には、選んだ関数の呼出し、引数の受渡し、戻り値の取得が含まれます。WAT はストアのロックも含みます。この例では `f64` の引数を直接足します。定数だけで計算できる式や整数のコピーがないため、3 通りの SSA の時間差は実行のばらつきとして読んでください。コピー除去の効果は [2 つの整数を交換する例](https://github.com/Cerune-Lang/Cerune/blob/966380a72d9f02a97a99e82a0f3846c247d0a8f1/docs/design/ssa-copy-elimination.ja.md) で測れます。Cerune 内でループの所要時間を測る場合は [std:time の例](https://github.com/Cerune-Lang/Cerune/blob/966380a72d9f02a97a99e82a0f3846c247d0a8f1/experiments/timing/README.md) を参照してください。
 
 以前は加算のたびに登録一覧を先頭から調べていたため、後で登録した経路ほど検索に時間がかかりました。Windows の ASM + SSA は検索込みで 66.00 ns、準備後の呼出しで 12.45 ns でした。生成コードは同一です。旧方式の記録と比較するときはこの差を考慮してください。

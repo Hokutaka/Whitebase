@@ -935,6 +935,7 @@ mod tests {
             CeruneMir,
             CeruneSsa,
             CeruneSsaConstFoldV1,
+            CeruneSsaCopyElimV1,
             CeruneVm,
             CeruneHir,
         ];
@@ -947,7 +948,7 @@ mod tests {
                 .compare_add_scalar_f64(lhs, rhs, CeruneVm, &targets)
                 .unwrap();
             assert_eq!(reference.result.bits, (lhs + rhs).to_bits());
-            assert_eq!(observations.len(), 5);
+            assert_eq!(observations.len(), 6);
             for (kind, o) in targets.into_iter().zip(observations) {
                 assert_eq!(kind, o.backend);
                 assert!(

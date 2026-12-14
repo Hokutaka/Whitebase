@@ -1,18 +1,19 @@
-# Comparing fifteen ways to call the same Cerune function
+# Comparing eighteen ways to call the same Cerune function
 
 [日本語](Cerune-Integration.md) · [Input](../../crates/backend/integration/add_scalar_f64.ceru) · [Runnable example](../../crates/compute/whitebase-runner/examples/cerune_routes.rs)
 
-Call `add(lhs: f64, rhs: f64)` on four executors, SSA with explicit constant folding, and ten generated variants.
+Call `add(lhs: f64, rhs: f64)` on four executors, SSA with either constant folding or copy elimination, and twelve generated variants.
 
 ```text
 add_scalar_f64.ceru
   └─ Cerune HIR
-       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1
+       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1 / SSA + ssa-copy-elim-v1
        ├─ bytecode → VM
        ├─ C / LLVM / QBE → shared library
        ├─ MIR ─┬─ directly ──────────────────────┐
        │       ├─ SSA → MIR ─────────────────────┼─ ASM / Native Object → shared library
-       │       └─ SSA → ssa-const-fold-v1 → MIR ─┘
+       │       ├─ SSA → ssa-const-fold-v1 → MIR ─┤
+       │       └─ SSA → ssa-copy-elim-v1 → MIR ──┘
        └─ WAT library → wasmi
                  ↓
         ComputeBackend::add_scalar_f64(lhs, rhs)
@@ -45,7 +46,7 @@ All adapters use the same Cerune revision from [Cargo.toml](../../Cargo.toml). T
 
 | Route | Work before timing |
 | --- | --- |
-| HIR, MIR, SSA, VM | `whitebase-cerune-vm-adapter` keeps a function prepared by `resolve_ir_function` or `resolve_function`. Only the selected variant runs the folding pass. |
+| HIR, MIR, SSA, VM | `whitebase-cerune-vm-adapter` keeps a function prepared by `resolve_ir_function` or `resolve_function`. The SSA variant selects the requested pass. |
 | C, LLVM, QBE, ASM | Expose a host symbol, build a shared library and load the function. |
 | Native Object | Adapt the function symbol in Windows COFF or Linux ELF and link it. |
 | WAT | Prefix the same function with `pub`, export just `add` via `emit_library` and check its signature in wasmi. |
@@ -58,28 +59,31 @@ All adapters use the same Cerune revision from [Cargo.toml](../../Cargo.toml). T
 
 ## Mean time per host call
 
-One Release run per system on a Ryzen 9 5950X using [Cerune 868ee4ec](https://github.com/Cerune-Lang/Cerune/commit/868ee4ec41db1327cff63a7174f711fc68ad5cdd). Windows x64 used Rust 1.98.0. Linux x64 ran under WSL Ubuntu with Rust 1.97.1 and Clang 18 for LLVM.
+One Release run per system on a Ryzen 9 5950X using [Cerune 966380a7](https://github.com/Cerune-Lang/Cerune/commit/966380a72d9f02a97a99e82a0f3846c247d0a8f1). Windows x64 used Rust 1.98.0. Linux x64 ran under WSL Ubuntu with Rust 1.97.1 and Clang 18 for LLVM.
 
 | Route | Windows ns | Linux ns |
 | --- | ---: | ---: |
-| HIR | 845.77 | 634.03 |
-| MIR | 512.15 | 352.19 |
-| SSA | 579.63 | 410.83 |
-| SSA + `ssa-const-fold-v1` | 579.31 | 409.76 |
-| VM | 455.09 | 288.14 |
-| C | 3.92 | 4.01 |
-| LLVM | 5.16 | 5.18 |
-| QBE | 7.26 | 6.41 |
-| WAT | 105.37 | 92.00 |
-| ASM | 10.85 | 9.62 |
-| ASM + SSA | 12.45 | 10.83 |
-| ASM + SSA + `ssa-const-fold-v1` | 12.47 | 10.95 |
-| Native Object | 11.44 | 9.40 |
-| Native Object + SSA | 12.32 | 10.81 |
-| Native Object + SSA + `ssa-const-fold-v1` | 12.23 | 10.87 |
+| HIR | 841.02 | 653.62 |
+| MIR | 492.92 | 369.01 |
+| SSA | 578.75 | 411.94 |
+| SSA + `ssa-const-fold-v1` | 576.60 | 409.75 |
+| SSA + `ssa-copy-elim-v1` | 578.46 | 408.41 |
+| VM | 437.32 | 286.31 |
+| C | 3.95 | 3.97 |
+| LLVM | 5.13 | 5.18 |
+| QBE | 7.28 | 6.45 |
+| WAT | 104.35 | 95.24 |
+| ASM | 10.68 | 9.47 |
+| ASM + SSA | 12.28 | 10.88 |
+| ASM + SSA + `ssa-const-fold-v1` | 12.36 | 10.91 |
+| ASM + SSA + `ssa-copy-elim-v1` | 12.26 | 12.30 |
+| Native Object | 10.69 | 9.33 |
+| Native Object + SSA | 12.24 | 10.88 |
+| Native Object + SSA + `ssa-const-fold-v1` | 12.24 | 10.91 |
+| Native Object + SSA + `ssa-copy-elim-v1` | 12.21 | 10.91 |
 
 Warm up for three batches of 10,000 calls and time ten more. Check the final result of every measured batch after timing. Per-call minima round down, maxima round up and the mean divides total time by 100,000 calls. Any zero-duration batch yields `TooFastToMeasure`.
 
-`prepare_add_scalar_f64` looks up each backend and checks support and availability before warmup. Times include invoking the selected backend, passing arguments and retrieving results. WAT also locks its store. Both operands are parameters, so this workload cannot demonstrate a speedup from folding constants. For a loop timed inside Cerune, see [the std:time example](https://github.com/Cerune-Lang/Cerune/blob/868ee4ec41db1327cff63a7174f711fc68ad5cdd/experiments/timing/README.en.md).
+`prepare_add_scalar_f64` looks up each backend and checks support and availability before warmup. Times include invoking the selected backend, passing arguments and retrieving results. WAT also locks its store. This function adds two `f64` parameters. It has no constant expression or integer copy to remove, so treat the timing variation among the SSA variants as noise. To measure copy elimination, use [the integer swap example](https://github.com/Cerune-Lang/Cerune/blob/966380a72d9f02a97a99e82a0f3846c247d0a8f1/docs/design/ssa-copy-elimination.en.md). For a loop timed inside Cerune, see [the std:time example](https://github.com/Cerune-Lang/Cerune/blob/966380a72d9f02a97a99e82a0f3846c247d0a8f1/experiments/timing/README.en.md).
 
 The previous loop searched the list on every addition, so late registrations paid more for lookup. On Windows the same ASM + SSA code took 66.00 ns with lookup and 12.45 ns per prepared call. Account for the change in timing scope when comparing older records.
