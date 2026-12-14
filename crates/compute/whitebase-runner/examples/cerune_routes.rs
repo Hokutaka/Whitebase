@@ -77,13 +77,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let rows = runner.measure_add_scalar_f64(0.1, 0.2, ROUTES, &config)?;
     println!("route\tcalls\tmin ns\tmean ns\tmax ns");
-    for kind in ROUTES {
-        let label = kind.display_name();
-        match rows.iter().find(|r| r.backend == *kind).map(|r| &r.status) {
-            Some(BackendRunStatus::Completed {
+    if !rows
+        .iter()
+        .map(|row| row.backend)
+        .eq(ROUTES.iter().copied())
+    {
+        return Err("incomplete or reordered Cerune timings".into());
+    }
+    for row in rows {
+        let label = row.backend.display_name();
+        match row.status {
+            BackendRunStatus::Completed {
                 timing: TimingMeasurement::Measured(t),
                 comparison,
-            }) if comparison.matches_reference => {
+            } if comparison.matches_reference && t.iterations > 0 => {
                 println!(
                     "{label}\t{}\t{}\t{:.2}\t{}",
                     t.iterations, t.minimum_nanoseconds, t.mean_nanoseconds, t.maximum_nanoseconds

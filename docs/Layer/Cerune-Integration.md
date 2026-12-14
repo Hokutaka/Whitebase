@@ -58,6 +58,12 @@ cargo run --locked --release -p whitebase-runner --example cerune_routes
 - `measure_add_scalar_f64` は選んだ経路、`run_add_scalar_f64_benchmark` は加算に対応する全経路を測ります。`observe_add_scalar_f64` は文字列で渡した十進数の和を基準にして、丸めの差を調べます。
 - 実行例は 1 経路でも不足・不一致・失敗・計測不能があれば終了コード 1 を返します。利用できた経路の結果はそのまま読めます。
 
+## PR で確認すること
+
+[Windows と Linux の CI](../../.github/workflows/main.yml) は両方とも、上の実行例をデバッグビルドで動かします。各経路が揃い、4 組すべてのビット列が一致し、指定順に全経路の計測結果が返ると成功です。下表の速度は専用の計測時に比較します。
+
+[QBE の準備](../../scripts/ci-cerune-qbe.cjs)には、Cargo が取得した Cerune に同梱された QBE 1.3 のアーカイブを使います。展開前に SHA-256 を照合します。配布サイトが停止している間も同じソースで検証できます。
+
 ## 1 呼出しあたりの平均時間
 
 Ryzen 9 5950X、[Cerune 46c946f9](https://github.com/Cerune-Lang/Cerune/commit/46c946f9a1e92cd9f10e700d9c0002c1007d4097)、Release ビルドで各 1 セットの実測例です。Windows x64 は Rust 1.98.0、Linux x64 は WSL Ubuntu、Rust 1.97.1、LLVM 用 Clang 18 を使いました。
