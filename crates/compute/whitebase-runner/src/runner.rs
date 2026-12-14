@@ -301,21 +301,16 @@ impl Runner {
         reference_result: f64,
         config: &RunnerConfig,
     ) -> BackendRunResult {
-        let info = match self.whitebase.backend_info(backend) {
-            Ok(info) => info,
+        let add = match self.whitebase.prepare_add_scalar_f64(backend) {
+            Ok(add) => add,
+            Err(ComputeError::BackendUnavailable { .. }) => {
+                return unavailable_backend_result(backend);
+            }
             Err(error) => return failed_backend_result(backend, error),
         };
-
-        if !info.available {
-            return unavailable_backend_result(backend);
-        }
-
         for _ in 0..config.warmup_iterations {
             for _ in 0..SCALAR_F64_BATCH_SIZE {
-                if let Err(error) =
-                    self.whitebase
-                        .add_scalar_f64(backend, black_box(lhs), black_box(rhs))
-                {
+                if let Err(error) = add(black_box(lhs), black_box(rhs)) {
                     return failed_backend_result(backend, error);
                 }
             }
@@ -330,10 +325,7 @@ impl Runner {
             let started_at = Instant::now();
 
             for _ in 0..SCALAR_F64_BATCH_SIZE {
-                match self
-                    .whitebase
-                    .add_scalar_f64(backend, black_box(lhs), black_box(rhs))
-                {
+                match add(black_box(lhs), black_box(rhs)) {
                     Ok(value) => output = Some(black_box(value)),
                     Err(error) => return failed_backend_result(backend, error),
                 }

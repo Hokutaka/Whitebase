@@ -129,6 +129,14 @@ impl Whitebase {
         lhs: f64,
         rhs: f64,
     ) -> Result<f64, ComputeError> {
+        self.prepare_add_scalar_f64(kind)?(lhs, rhs)
+    }
+
+    /// 登録順が1回ごとの時間に影響しないよう、計測の前に加算先を選びます。
+    pub fn prepare_add_scalar_f64(
+        &self,
+        kind: BackendKind,
+    ) -> Result<impl Fn(f64, f64) -> Result<f64, ComputeError> + '_, ComputeError> {
         let backend = self.find_backend(kind)?;
 
         if !backend.capabilities().supports(OperationKind::AddScalarF64) {
@@ -141,7 +149,7 @@ impl Whitebase {
             return Err(ComputeError::BackendUnavailable { backend: kind });
         }
 
-        backend.add_scalar_f64(lhs, rhs)
+        Ok(move |lhs, rhs| backend.add_scalar_f64(lhs, rhs))
     }
 
     /// 指定されたバックエンドで`f64`配列の要素を合計します。
@@ -191,7 +199,7 @@ fn standard_backends() -> Vec<Box<dyn ComputeBackend>> {
         Box::new(WindowsGnuAssemblyScalarBackend),
         Box::new(WindowsGnuAssemblyAvxBackend),
     ];
-    add_ir_backends(&mut backends);
+    add_cerune_variants(&mut backends);
     backends
 }
 
@@ -226,13 +234,22 @@ fn standard_backends() -> Vec<Box<dyn ComputeBackend>> {
     backends.push(Box::new(AssemblyScalarBackend));
     backends.push(Box::new(AssemblyAvxBackend));
 
-    add_ir_backends(&mut backends);
+    add_cerune_variants(&mut backends);
     backends
 }
 
-fn add_ir_backends(backends: &mut Vec<Box<dyn ComputeBackend>>) {
+fn add_cerune_variants(backends: &mut Vec<Box<dyn ComputeBackend>>) {
     for backend in CeruneFunctionBackend::ir_backends() {
         backends.push(Box::new(backend));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        for backend in CeruneAsmBackend::ssa_backends() {
+            backends.push(Box::new(backend));
+        }
+        for backend in CeruneNativeBackend::ssa_backends() {
+            backends.push(Box::new(backend));
+        }
     }
 }
 
