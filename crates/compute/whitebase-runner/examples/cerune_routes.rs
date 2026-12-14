@@ -1,5 +1,5 @@
 //! Check each Cerune addition before reporting its prepared host-call timing.
-use cerune_lang::embedding::{HostValue, IrRoute, ResolvedFunction, invoke_function};
+use cerune_lang::embedding::{HostType, HostValue, IrRoute, ResolvedFunction, invoke_function};
 use std::error::Error;
 use whitebase_core::BackendKind::{self, *};
 use whitebase_runner::{
@@ -78,11 +78,17 @@ fn saved_additions() -> Result<Vec<(BackendKind, ResolvedFunction)>, Box<dyn Err
             .map_err(|err| format!("{route:?} from IR image: {err:?}"))?;
         saved.push((backend, f));
     }
-    if saved
-        .iter()
-        .any(|(_, f)| f.call_depth_limit() != Some(depth))
-    {
-        return Err("lost the call limit while preparing an image".into());
+    for (route, function) in &saved {
+        if function.parameter_types() != [HostType::F64; 2]
+            || function.return_type() != Some(HostType::F64)
+            || function.call_depth_limit() != Some(depth)
+        {
+            return Err(format!(
+                "{} image changed add(f64, f64) -> f64 or depth 1",
+                route.display_name()
+            )
+            .into());
+        }
     }
     Ok(saved)
 }

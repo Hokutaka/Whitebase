@@ -35,7 +35,7 @@ cargo run --locked --release -p whitebase-runner --example cerune_routes
 
 Each route must match all 64 bits of the VM result. The example also checks the VM against Rust addition.
 
-Before timing, Whitebase saves the addition function as IR and VM images in memory and loads both. It tries HIR, MIR, SSA and four SSA passes from the IR image and the saved instructions from the VM image. Each of these eight checks verifies a depth limit of one, all 64 result bits and empty output on all four inputs. These executors already appear in the 36 measured routes. The timing table covers repeated calls after preparation.
+Before timing, Whitebase saves the addition function as IR and VM images in memory and loads both. It tries HIR, MIR, SSA and four SSA passes from the IR image and the saved instructions from the VM image. Each of these eight checks verifies the `add(f64, f64) -> f64` signature, a depth limit of one, all 64 result bits and empty output on all four inputs. These executors already appear in the 36 measured routes. The timing table covers repeated calls after preparation.
 
 | Input | Expected bits | Property |
 | --- | --- | --- |
