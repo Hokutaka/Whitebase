@@ -14,6 +14,7 @@ pub enum BackendKind {
     CeruneMir,
     CeruneSsa,
     CeruneSsaConstFoldV1,
+    CeruneSsaCopyElimV1,
 
     /// Cerune VMによる実装。
     CeruneVm,
@@ -34,11 +35,13 @@ pub enum BackendKind {
     CeruneAsm,
     CeruneAsmSsa,
     CeruneAsmSsaConstFoldV1,
+    CeruneAsmSsaCopyElimV1,
 
     /// Cerune Native Object artifactによる実装。
     CeruneNative,
     CeruneNativeSsa,
     CeruneNativeSsaConstFoldV1,
+    CeruneNativeSsaCopyElimV1,
 
     /// C++によるScalar実装。
     CppScalar,
@@ -76,6 +79,7 @@ impl BackendKind {
             Self::CeruneMir => "Cerune MIR",
             Self::CeruneSsa => "Cerune SSA",
             Self::CeruneSsaConstFoldV1 => "Cerune SSA (ssa-const-fold-v1)",
+            Self::CeruneSsaCopyElimV1 => "Cerune SSA (ssa-copy-elim-v1)",
             Self::CeruneVm => "Cerune VM",
             Self::CeruneC => "Cerune C",
             Self::CeruneLlvm => "Cerune LLVM",
@@ -84,9 +88,11 @@ impl BackendKind {
             Self::CeruneAsm => "Cerune ASM",
             Self::CeruneAsmSsa => "Cerune ASM (SSA)",
             Self::CeruneAsmSsaConstFoldV1 => "Cerune ASM (SSA, ssa-const-fold-v1)",
+            Self::CeruneAsmSsaCopyElimV1 => "Cerune ASM (SSA, ssa-copy-elim-v1)",
             Self::CeruneNative => "Cerune Native Object",
             Self::CeruneNativeSsa => "Cerune Native Object (SSA)",
             Self::CeruneNativeSsaConstFoldV1 => "Cerune Native Object (SSA, ssa-const-fold-v1)",
+            Self::CeruneNativeSsaCopyElimV1 => "Cerune Native Object (SSA, ssa-copy-elim-v1)",
             Self::CppScalar => "C++ Scalar",
             Self::CppAvx => "C++ AVX",
             Self::AssemblyScalar => "Assembly Scalar",

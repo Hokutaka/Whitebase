@@ -10,6 +10,7 @@ pub enum NativeInput {
     Mir,
     Ssa,
     SsaConstFoldV1,
+    SsaCopyElimV1,
 }
 
 impl NativeInput {
@@ -20,8 +21,13 @@ impl NativeInput {
             return Ok(mir);
         }
         let ssa = ssa::construct(&mir).map_err(|e| e.diagnostic())?;
-        let code = if matches!(self, Self::SsaConstFoldV1) {
-            ssa::fold::fold(&ssa).map_err(|e| e.diagnostic())?.program
+        let pass = match self {
+            Self::SsaConstFoldV1 => Some(ssa::Pass::ConstFold),
+            Self::SsaCopyElimV1 => Some(ssa::Pass::CopyElim),
+            Self::Mir | Self::Ssa => None,
+        };
+        let code = if let Some(p) = pass {
+            p.apply(&ssa).map_err(|e| e.diagnostic())?.into_program()
         } else {
             ssa
         };
