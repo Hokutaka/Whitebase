@@ -745,7 +745,7 @@ dependencies = [
 [[package]]
 name = "cerune-gpu"
 version = "0.1.0"
-source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=8b6ff753b3ed8a3abbb43c3169d32113be06cbc5#8b6ff753b3ed8a3abbb43c3169d32113be06cbc5"
+source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=6cddc9847102fcf02283f39112e435a728a7f7fd#6cddc9847102fcf02283f39112e435a728a7f7fd"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -757,7 +757,7 @@ dependencies = [
 [[package]]
 name = "cerune-lang"
 version = "0.11.0"
-source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=8b6ff753b3ed8a3abbb43c3169d32113be06cbc5#8b6ff753b3ed8a3abbb43c3169d32113be06cbc5"
+source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=6cddc9847102fcf02283f39112e435a728a7f7fd#6cddc9847102fcf02283f39112e435a728a7f7fd"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
