@@ -29,15 +29,11 @@ Whitebase favors making execution paths visible and comparable rather than flatt
 ## Calling a Cerune function
 
 The [addition example and measurements](Layer/Cerune-Integration.en.md) compare all 64 result bits and report the time for each route on the same inputs.
+The [pixel column example](Layer/Cerune-Columns.en.md) compares CPU, SIMD and GPU results and failure positions, and times device setup and transfers.
 
 ```text
-Cerune translates the program
-    ↓
-Adapters prepare functions or shared libraries
-    ↓
-Core dispatches to the requested backend
-    ↓
-Runner reports results and timing
+Addition  add_scalar_f64.ceru → prepare function → call via Core → Runner summary
+Pixels    contrast.ceru       → construct SSA → run batch via Kernel → JSON per sample
 ```
 
 ### Support status and comparison results

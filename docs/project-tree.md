@@ -123,7 +123,6 @@ Whitebase
 │   │   │   │   └── main.rs
 │   │   │   ├── .gitignore
 │   │   │   ├── build.rs
-│   │   │   ├── Cargo.lock
 │   │   │   ├── Cargo.toml
 │   │   │   └── tauri.conf.json
 │   │   ├── .gitignore
@@ -159,7 +158,31 @@ Whitebase
 │   │   │   │   ├── tests
 │   │   │   │   │   └── backend_bridge_smoke.rs
 │   │   │   │   └── Cargo.toml
+│   │   │   ├── whitebase-cerune-asm-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   └── Cargo.toml
+│   │   │   ├── whitebase-cerune-c-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   └── Cargo.toml
+│   │   │   ├── whitebase-cerune-llvm-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   └── Cargo.toml
+│   │   │   ├── whitebase-cerune-native-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   └── Cargo.toml
+│   │   │   ├── whitebase-cerune-qbe-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   └── Cargo.toml
 │   │   │   ├── whitebase-cerune-vm-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   └── Cargo.toml
+│   │   │   ├── whitebase-cerune-wat-adapter
 │   │   │   │   ├── src
 │   │   │   │   │   └── lib.rs
 │   │   │   │   └── Cargo.toml
@@ -170,12 +193,16 @@ Whitebase
 │   │   │   │   │   └── cpp_backend_smoke.rs
 │   │   │   │   ├── build.rs
 │   │   │   │   └── Cargo.toml
-│   │   │   └── whitebase-windows-gnu-adapter
-│   │   │       ├── src
-│   │   │       │   └── lib.rs
-│   │   │       ├── tests
-│   │   │       │   └── windows_gnu_smoke.rs
-│   │   │       └── Cargo.toml
+│   │   │   ├── whitebase-windows-gnu-adapter
+│   │   │   │   ├── src
+│   │   │   │   │   └── lib.rs
+│   │   │   │   ├── tests
+│   │   │   │   │   └── windows_gnu_smoke.rs
+│   │   │   │   └── Cargo.toml
+│   │   │   ├── add_scalar_f64.ceru
+│   │   │   ├── contrast.ceru
+│   │   │   ├── native_input.rs
+│   │   │   └── toolchain.rs
 │   │   ├── whitebase-backend-contract
 │   │   │   ├── src
 │   │   │   │   ├── backend.rs
@@ -212,6 +239,8 @@ Whitebase
 │   │   │   └── Cargo.toml
 │   │   └── whitebase-runner
 │   │       ├── examples
+│   │       │   ├── cerune_columns.rs
+│   │       │   ├── cerune_routes.rs
 │   │       │   └── scalar_f64.rs
 │   │       ├── src
 │   │       │   ├── benchmark.rs
@@ -283,6 +312,9 @@ Whitebase
 │   │   ├── image.png
 │   │   └── whitebase-control-center.png
 │   ├── Layer
+│   │   ├── Cerune-Columns.en.md
+│   │   ├── Cerune-Columns.md
+│   │   ├── Cerune-Integration.en.md
 │   │   ├── Cerune-Integration.md
 │   │   └── Layer-Overview.md
 │   ├── planning
@@ -367,6 +399,7 @@ Whitebase
 │       │   └── native_smoke.cpp
 │       └── CMakeLists.txt
 ├── scripts
+│   ├── ci-cerune-qbe.cjs
 │   ├── export-tree.bat
 │   ├── export-tree.ps1
 │   ├── linux-native.sh
@@ -397,6 +430,7 @@ Whitebase
 │   │       │   └── Whitebase.ControlPanel.csproj
 │   │       └── Whitebase.ControlPanel.slnx
 │   └── control-panel.bat
+├── .gitattributes
 ├── .gitignore
 ├── Cargo.lock
 ├── Cargo.toml

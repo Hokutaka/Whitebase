@@ -29,15 +29,11 @@ Whitebase は、すべての実装を1つに隠蔽することよりも、経路
 ## Cerune で同じ関数を呼ぶ
 
 [加算の実行例と実測](Layer/Cerune-Integration.md)では、同じ入力を各経路に渡し、戻り値の 64 ビットと所要時間を確認できます。
+[画素列の比較](Layer/Cerune-Columns.md)では、CPU・SIMD・GPU の計算結果と失敗した位置を照合し、機器の準備と転送にかかる時間も測ります。
 
 ```text
-Cerune がプログラムを変換
-    ↓
-各アダプターが関数や共有ライブラリを準備
-    ↓
-Core が指定された経路で関数を呼ぶ
-    ↓
-Runner が結果と時間をまとめる
+加算の例   add_scalar_f64.ceru → 関数を準備 → Core から呼ぶ → Runner で集計
+画素列の例 contrast.ceru       → SSA を作成 → Kernel で一括計算 → 各回を JSON で出力
 ```
 
 ### 対応状況と比較結果

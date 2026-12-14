@@ -90,6 +90,9 @@ jobs:
           WHITEBASE_QBE: ${{ github.workspace }}/target/whitebase-ci/qbe-1.3/qbe.exe
         run: cargo run --locked -p whitebase-runner --example cerune_routes
 
+      - name: Check Cerune column results and failure positions
+        run: cargo run --locked -p whitebase-runner --example cerune_columns -- --check
+
   linux-check:
     name: Linux workspace check
     runs-on: ubuntu-24.04
@@ -155,6 +158,9 @@ jobs:
           WHITEBASE_QBE: ${{ github.workspace }}/target/whitebase-ci/qbe-1.3/qbe
           WHITEBASE_LLVM_CLANG: clang-18
         run: cargo run --locked -p whitebase-runner --example cerune_routes
+
+      - name: Check Cerune column results and failure positions
+        run: cargo run --locked -p whitebase-runner --example cerune_columns -- --check
 
   android-check:
     name: Android ARM64 build check

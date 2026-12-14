@@ -3,25 +3,18 @@
 
 [日本語](README.md) | **English**
 
-A repository for learning and experimentation.
-
 # Whitebase
-Whitebase is a place for building and experimenting with foundational implementations.
 
-It is organized as a monorepo centered around Whitebase Core.
+Whitebase is an experimental repository for comparing the results and timing of computations in Rust, C++, Assembly and Cerune.
 
-The repository keeps consumer-facing functionality minimal, focusing on execution results, charts, and other visualizations.
-Concrete applications and use-case-specific implementations are developed in separate projects.
-
-Whitebase currently focuses on small `f32` and `f64` compute kernels implemented through Rust, C++, Assembly, and Cerune, including scalar, SIMD, and VM-based execution paths.
+The addition example uses Whitebase Core to call each implementation. Runner records the timing and checks the result, including the sign of zero. The pixel example calls Cerune’s compute API directly to check failure positions and measure GPU transfer time. Projects that use these computations develop their applications independently.
 
 This is an experimental project. Use it at your own risk.
-
-For more details, see the sections below.
 
 ## Documentation
 
 - [Cerune call paths and measured results](docs/Layer/Cerune-Integration.en.md)
+- [Processing and timing pixel batches on CPU, SIMD and GPU](docs/Layer/Cerune-Columns.en.md)
 - [Detailed documentation](/docs/Overview.en.md)
 - [Project structure](docs/project-tree.md)
 - [Layer Overview (Japanese)](docs/Layer/Layer-Overview.md)
