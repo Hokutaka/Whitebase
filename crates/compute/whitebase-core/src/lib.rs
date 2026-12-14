@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use whitebase_backend_bridge::{
-    AssemblyAvxBackend, AssemblyScalarBackend, CeruneVmBackend, CppAvxBackend, CppScalarBackend,
-    RustScalarBackend, RustSimdBackend,
+    AssemblyAvxBackend, AssemblyScalarBackend, CeruneFunctionBackend, CeruneVmBackend,
+    CppAvxBackend, CppScalarBackend, RustScalarBackend, RustSimdBackend,
 };
 
 #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
@@ -172,7 +172,7 @@ impl Whitebase {
 
 #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
 fn standard_backends() -> Vec<Box<dyn ComputeBackend>> {
-    vec![
+    let mut backends: Vec<Box<dyn ComputeBackend>> = vec![
         Box::new(RustScalarBackend),
         Box::new(RustSimdBackend),
         Box::new(CeruneVmBackend::new()),
@@ -190,7 +190,9 @@ fn standard_backends() -> Vec<Box<dyn ComputeBackend>> {
         Box::new(WindowsGnuCppAvxBackend),
         Box::new(WindowsGnuAssemblyScalarBackend),
         Box::new(WindowsGnuAssemblyAvxBackend),
-    ]
+    ];
+    add_ir_backends(&mut backends);
+    backends
 }
 
 #[cfg(not(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc")))]
@@ -224,7 +226,14 @@ fn standard_backends() -> Vec<Box<dyn ComputeBackend>> {
     backends.push(Box::new(AssemblyScalarBackend));
     backends.push(Box::new(AssemblyAvxBackend));
 
+    add_ir_backends(&mut backends);
     backends
+}
+
+fn add_ir_backends(backends: &mut Vec<Box<dyn ComputeBackend>>) {
+    for backend in CeruneFunctionBackend::ir_backends() {
+        backends.push(Box::new(backend));
+    }
 }
 
 impl Default for Whitebase {

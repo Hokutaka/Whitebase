@@ -91,8 +91,8 @@ Layer番号は単純な実行順序を示すものではありません。
       <td>Windows GNU Native実装をRust側へ接続する</td>
     </tr>
     <tr>
-      <td><code>whitebase-cerune-vm-adapter</code></td>
-      <td>Cerune bytecode / VMをWhitebase Backendとして利用可能にする</td>
+      <td><code>whitebase-cerune-*-adapter</code></td>
+      <td>HIR・MIR・SSA・VM の関数、または C・LLVM・QBE・WAT・ASM・Native Object から作った関数を準備する</td>
     </tr>
     <tr>
       <td><code>whitebase-backend-bridge</code></td>
@@ -181,19 +181,9 @@ Whitebaseの共通`ComputeBackend`としてCoreへ接続します。
 - C++ Native
 - Assembly Native
 - Windows GNU Native
-- Cerune VM
+- Cerune の HIR、MIR、SSA、VM、C、LLVM、QBE、WAT、ASM、Native Object
 
-Cerune VM統合もL3 Backend Integrationの責務として扱います。
-
-`whitebase-cerune-vm-adapter`は、Ceruneのbytecode / VMを
-Whitebaseの`ComputeBackend`として利用可能な形へ適合します。
-
-Cerune固有のbytecode、VM値、function handleなどは
-`whitebase-core`へ公開しません。
-
-将来CeruneのC / LLVM / QBE / WAT / Assembly / Native Objectなどの
-Artifact経路を追加する場合も、
-各経路をL3の独立したAdapterとして接続します。
+Cerune のアダプターは関数の検索や外部ツールによるリンクを済ませて、Core に `ComputeBackend` として登録します。Runner は実行ごとの結果と所要時間を比較します。
 
 詳細は [Cerune Integration](Cerune-Integration.md) を参照してください。
 

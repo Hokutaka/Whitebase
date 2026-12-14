@@ -2,12 +2,21 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 
 namespace
 {
+    // Some C++ standard libraries used in WSL predate std::bit_cast.
+    std::uint64_t bits(double value)
+    {
+        static_assert(sizeof(value) == sizeof(std::uint64_t));
+        std::uint64_t result;
+        std::memcpy(&result, &value, sizeof(result));
+        return result;
+    }
+
     template <typename T, std::size_t Length>
     bool matches(
         const std::array<T, Length>& actual,
@@ -47,7 +56,7 @@ namespace
 
         return matches(output_f32, expected_f32)
             && matches(output_f64, expected_f64)
-            && std::bit_cast<std::uint64_t>(scalar) == UINT64_C(0x3fd3333333333334);
+            && bits(scalar) == UINT64_C(0x3fd3333333333334);
     }
 
     bool test_cpp_avx_backend()
@@ -134,7 +143,7 @@ namespace
 
         return matches(output_f32, expected_f32)
             && matches(output_f64, expected_f64)
-            && std::bit_cast<std::uint64_t>(scalar) == UINT64_C(0x3fd3333333333334)
+            && bits(scalar) == UINT64_C(0x3fd3333333333334)
             && sum == 55.0;
     }
 
