@@ -43,15 +43,15 @@ fn reports_all_standard_backends() {
     let whitebase = Whitebase::new();
 
     let expected = if cfg!(target_arch = "wasm32") {
-        12
+        13
     } else if cfg!(all(
         target_arch = "x86_64",
         target_os = "windows",
         target_env = "msvc"
     )) {
-        28
+        31
     } else {
-        24
+        27
     };
 
     let backends = whitebase.backends();
@@ -64,9 +64,11 @@ fn reports_all_standard_backends() {
         CeruneAsmSsa,
         CeruneAsmSsaConstFoldV1,
         CeruneAsmSsaCopyElimV1,
+        CeruneAsmSsaSccpV1,
         CeruneNativeSsa,
         CeruneNativeSsaConstFoldV1,
         CeruneNativeSsaCopyElimV1,
+        CeruneNativeSsaSccpV1,
     ] {
         let info = whitebase.backend_info(kind).unwrap();
         assert!(info.capabilities.supports(OperationKind::AddScalarF64));
@@ -88,6 +90,7 @@ fn reports_all_standard_backends() {
         CeruneSsa,
         CeruneSsaConstFoldV1,
         CeruneSsaCopyElimV1,
+        CeruneSsaSccpV1,
         CeruneVm,
     ] {
         let info = whitebase.backend_info(kind).unwrap();

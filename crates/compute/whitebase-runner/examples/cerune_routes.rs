@@ -11,6 +11,7 @@ const ROUTES: &[BackendKind] = &[
     CeruneSsa,
     CeruneSsaConstFoldV1,
     CeruneSsaCopyElimV1,
+    CeruneSsaSccpV1,
     CeruneVm,
     CeruneC,
     CeruneLlvm,
@@ -20,10 +21,12 @@ const ROUTES: &[BackendKind] = &[
     CeruneAsmSsa,
     CeruneAsmSsaConstFoldV1,
     CeruneAsmSsaCopyElimV1,
+    CeruneAsmSsaSccpV1,
     CeruneNative,
     CeruneNativeSsa,
     CeruneNativeSsaConstFoldV1,
     CeruneNativeSsaCopyElimV1,
+    CeruneNativeSsaSccpV1,
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -45,6 +48,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         if expected.result.bits != (a + b).to_bits() {
             eprintln!("Rust and VM results differ");
             failed = true;
+        }
+        if observations.len() != ROUTES.len()
+            || observations
+                .iter()
+                .zip(ROUTES)
+                .any(|(row, route)| row.backend != *route)
+        {
+            return Err("missing or duplicate Cerune route".into());
         }
         for check in observations {
             if !matches!(

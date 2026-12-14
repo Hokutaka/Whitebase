@@ -11,6 +11,7 @@ pub enum NativeInput {
     Ssa,
     SsaConstFoldV1,
     SsaCopyElimV1,
+    SsaSccpV1,
 }
 
 impl NativeInput {
@@ -24,6 +25,7 @@ impl NativeInput {
         let pass = match self {
             Self::SsaConstFoldV1 => Some(ssa::Pass::ConstFold),
             Self::SsaCopyElimV1 => Some(ssa::Pass::CopyElim),
+            Self::SsaSccpV1 => Some(ssa::Pass::Sccp),
             Self::Mir | Self::Ssa => None,
         };
         let code = if let Some(p) = pass {
