@@ -27,4 +27,4 @@ members = [
 ]
 
 [workspace.dependencies]
-cerune-lang = { git = "https://github.com/Cerune-Lang/Cerune.git", rev = "0029f89c05de0eb5959417d091d431cffaa27f9c" }
+cerune-lang = { git = "https://github.com/Cerune-Lang/Cerune.git", rev = "8b6ff753b3ed8a3abbb43c3169d32113be06cbc5" }

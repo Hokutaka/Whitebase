@@ -42,7 +42,7 @@ impl CeruneFunctionBackend {
         }
     }
     #[must_use]
-    pub fn ir_backends() -> [Self; 6] {
+    pub fn ir_backends() -> [Self; 7] {
         use BackendKind::*;
         [
             (CeruneHir, IrRoute::Hir),
@@ -51,6 +51,7 @@ impl CeruneFunctionBackend {
             (CeruneSsaConstFoldV1, IrRoute::SsaConstFoldV1),
             (CeruneSsaCopyElimV1, IrRoute::SsaCopyElimV1),
             (CeruneSsaSccpV1, IrRoute::SsaSccpV1),
+            (CeruneSsaLicmV1, IrRoute::SsaLicmV1),
         ]
         .map(|(kind, route)| Self {
             kind,
@@ -292,7 +293,7 @@ impl CeruneNativeBackend {
         }
     }
     #[must_use]
-    pub fn ssa_backends() -> [Self; 4] {
+    pub fn ssa_backends() -> [Self; 5] {
         use whitebase_cerune_native_adapter::NativeInput;
         [
             (BackendKind::CeruneNativeSsa, NativeInput::Ssa),
@@ -305,6 +306,35 @@ impl CeruneNativeBackend {
                 NativeInput::SsaCopyElimV1,
             ),
             (BackendKind::CeruneNativeSsaSccpV1, NativeInput::SsaSccpV1),
+            (BackendKind::CeruneNativeSsaLicmV1, NativeInput::SsaLicmV1),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneNativeAdapter::with_input(input),
+        })
+    }
+    #[must_use]
+    pub fn register_reuse_backends() -> [Self; 6] {
+        use whitebase_cerune_native_adapter::NativeInput;
+        [
+            (BackendKind::CeruneNativeMirReuse, NativeInput::MirReuse),
+            (BackendKind::CeruneNativeSsaReuse, NativeInput::SsaReuse),
+            (
+                BackendKind::CeruneNativeSsaConstFoldV1Reuse,
+                NativeInput::SsaConstFoldV1Reuse,
+            ),
+            (
+                BackendKind::CeruneNativeSsaCopyElimV1Reuse,
+                NativeInput::SsaCopyElimV1Reuse,
+            ),
+            (
+                BackendKind::CeruneNativeSsaSccpV1Reuse,
+                NativeInput::SsaSccpV1Reuse,
+            ),
+            (
+                BackendKind::CeruneNativeSsaLicmV1Reuse,
+                NativeInput::SsaLicmV1Reuse,
+            ),
         ]
         .map(|(kind, input)| Self {
             kind,
@@ -408,7 +438,7 @@ impl CeruneAsmBackend {
         }
     }
     #[must_use]
-    pub fn ssa_backends() -> [Self; 4] {
+    pub fn ssa_backends() -> [Self; 5] {
         use whitebase_cerune_asm_adapter::NativeInput;
         [
             (BackendKind::CeruneAsmSsa, NativeInput::Ssa),
@@ -421,6 +451,35 @@ impl CeruneAsmBackend {
                 NativeInput::SsaCopyElimV1,
             ),
             (BackendKind::CeruneAsmSsaSccpV1, NativeInput::SsaSccpV1),
+            (BackendKind::CeruneAsmSsaLicmV1, NativeInput::SsaLicmV1),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneAsmAdapter::with_input(input),
+        })
+    }
+    #[must_use]
+    pub fn register_reuse_backends() -> [Self; 6] {
+        use whitebase_cerune_asm_adapter::NativeInput;
+        [
+            (BackendKind::CeruneAsmMirReuse, NativeInput::MirReuse),
+            (BackendKind::CeruneAsmSsaReuse, NativeInput::SsaReuse),
+            (
+                BackendKind::CeruneAsmSsaConstFoldV1Reuse,
+                NativeInput::SsaConstFoldV1Reuse,
+            ),
+            (
+                BackendKind::CeruneAsmSsaCopyElimV1Reuse,
+                NativeInput::SsaCopyElimV1Reuse,
+            ),
+            (
+                BackendKind::CeruneAsmSsaSccpV1Reuse,
+                NativeInput::SsaSccpV1Reuse,
+            ),
+            (
+                BackendKind::CeruneAsmSsaLicmV1Reuse,
+                NativeInput::SsaLicmV1Reuse,
+            ),
         ]
         .map(|(kind, input)| Self {
             kind,

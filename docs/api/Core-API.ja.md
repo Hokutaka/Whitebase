@@ -40,7 +40,7 @@ whitebase-core = { path = "crates/compute/whitebase-core" }
 
 現在の crate version は `0.1.0` で、workspace 内部利用を前提として `publish = false` です。
 
-Core は Cerune 固有 API や外部 toolchain を直接公開しません。Cerune VM も Core から見ると通常の `ComputeBackend` です。
+Core は Cerune の各実行方法を `ComputeBackend` として呼び出します。
 
 ## API 一覧
 
@@ -53,6 +53,7 @@ Core は Cerune 固有 API や外部 toolchain を直接公開しません。Cer
 | `Whitebase::add_f32(...)` | `f32` 配列を要素ごとに加算 |
 | `Whitebase::add_f64(...)` | `f64` 配列を要素ごとに加算 |
 | `Whitebase::add_scalar_f64(...)` | 2つの `f64` scalar を加算 |
+| `Whitebase::prepare_add_scalar_f64(kind)` | 同じ経路で繰り返し呼べる加算関数を取得 |
 | `Whitebase::sum_f64(...)` | `f64` 配列を1つの値へ合計 |
 
 ## 基本例
@@ -141,7 +142,11 @@ pub fn add_scalar_f64(
 
 指定 Backend で2つの `f64` scalar を加算します。
 
-Native Scalar Backend に加え、`CeruneVm` がこの Operation を公開します。AVX / SIMD Backend は `AddScalarF64` を Capability として持ちません。
+Native Scalar と Cerune の各経路で利用できます。
+
+### `prepare_add_scalar_f64`
+
+登録先を検索し、加算を実行できるか確認してから、関数を返します。Runner はこの手順を計測開始前に一度だけ行います。返った関数は `Whitebase` を借用します。
 
 ### `sum_f64`
 
@@ -161,13 +166,12 @@ pub fn sum_f64(
 
 ### `BackendKind`
 
-現在定義されている Backend は次のとおりです。
+下表は Rust・C++・アセンブリの一覧です。Cerune の選択肢は[後述の表](#cerune-の実行方法を選ぶ)を参照してください。
 
 | `BackendKind` | 表示名 | 実装 |
 | --- | --- | --- |
 | `RustScalar` | `Rust Scalar` | Rust Scalar |
 | `RustSimd` | `Rust SIMD` | Rust SIMD |
-| `CeruneVm` | `Cerune VM` | Cerune VM |
 | `CppScalar` | `C++ Scalar` | C++ Scalar |
 | `CppAvx` | `C++ AVX` | C++ AVX |
 | `AssemblyScalar` | `Assembly Scalar` | Assembly Scalar |
@@ -179,28 +183,15 @@ pub fn sum_f64(
 
 ### 標準登録
 
-通常の環境では、`Whitebase::new()` が次を登録します。
+`Whitebase::new()` が登録する件数は、ビルド対象に応じて変わります。
 
-```text
-Rust Scalar
-Rust SIMD
-Cerune VM
-C++ Scalar
-C++ AVX
-Assembly Scalar
-Assembly AVX
-```
+| 対象 | Rust・C++・アセンブリ | Cerune | 計 |
+| --- | ---: | ---: | ---: |
+| Windows x64 MSVC | 10 | 36 | 46 |
+| Linux x64 | 6 | 36 | 42 |
+| wasm32 | 6 | 8 | 14 |
 
-`x86_64-pc-windows-msvc` では、さらに次を登録します。
-
-```text
-Windows GCC Scalar
-Windows GCC AVX
-Windows NASM Scalar
-Windows NASM AVX
-```
-
-登録されていることと、現在の実行環境で利用可能であることは別です。
+wasm32 では Cerune の実行器を登録します。各経路の準備が成功したかは `backend_info(kind)?.available` で確認できます。
 
 ## Capability
 
@@ -214,9 +205,7 @@ Windows NASM AVX
 | --- | :---: | :---: | :---: | :---: |
 | Native Scalar | ✓ | ✓ | ✓ | ✓ |
 | AVX / SIMD | ✓ | ✓ | — | ✓ |
-| Cerune VM | — | — | ✓ | — |
-
-`CeruneVm` は現在 `AddScalarF64` 専用です。
+| Cerune | — | — | ✓ | — |
 
 Capability は「その Backend がその Operation を提供するか」を表します。実際に現在の環境で実行できるかどうかは `available` で別に確認します。
 
@@ -229,9 +218,9 @@ Capability は「その Backend がその Operation を提供するか」を表�
 | Native Scalar | `1` | `1` |
 | Rust SIMD (`aarch64` / `wasm32`) | `4` | `2` |
 | 256-bit AVX / SIMD | `8` | `4` |
-| Cerune VM | `0` | `0` |
+| Cerune | `0` | `0` |
 
-`0` は、その配列型の処理幅を持たないことを表します。Cerune VM は scalar `f64` 加算のみを提供するため、現在の vector width は両方 `0` です。
+Cerune は `f64` のスカラー加算を提供するため、配列に関する 2 種類の幅は `0` です。
 
 ### Capability の確認
 
@@ -334,33 +323,32 @@ backend invocation failed
 
 Core は unavailable / failed な Backend を別 Backend へ自動 fallback しません。
 
-## Cerune VM Backend
+## Cerune の実行方法を選ぶ
 
-`CeruneVm` は L3 Backend Integration で Cerune VM を `ComputeBackend` へ適合させた Backend です。
+同じ `add(lhs: f64, rhs: f64)` に対し、`BackendKind` で実行方法を指定します。たとえば次の例で、レジスタに残る値を使っても結果が一致するか確かめられます。
 
-```text
-Cerune source
-    ↓
-compile to bytecode
-    ↓
-resolve function
-    ↓
-Cerune VM
-    ↓
-whitebase-cerune-vm-adapter
-    ↓
-whitebase-backend-bridge
-    ↓
-Whitebase Core
+```rust
+use whitebase_core::{BackendKind, ComputeError, Whitebase};
+
+fn compare(wb: &Whitebase) -> Result<(), ComputeError> {
+    let plain = wb.prepare_add_scalar_f64(BackendKind::CeruneNative)?;
+    let reuse = wb.prepare_add_scalar_f64(BackendKind::CeruneNativeMirReuse)?;
+    for (x, y) in [(0.1, 0.2), (-0.0, -0.0)] {
+        assert_eq!(plain(x, y)?.to_bits(), reuse(x, y)?.to_bits());
+    }
+    Ok(())
+}
 ```
 
-現在の Capability は `AddScalarF64` のみです。
+| 選ぶもの | `BackendKind` の例 | 通り数 |
+| --- | --- | ---: |
+| HIR、MIR、SSA、各パス適用後の SSA、VM | `CeruneHir`、`CeruneSsaSccpV1`、`CeruneVm` | 8 |
+| C、LLVM、QBE、WAT | `CeruneC`、`CeruneLlvm`、`CeruneQbe`、`CeruneWat` | 4 |
+| ASM と Native Object | `CeruneAsmSsa`、`CeruneNativeSsaCopyElimV1Reuse` | 2 × 6 × 2 |
 
-Cerune 固有の bytecode、VM value、function handle は Core API に公開されません。Core から見ると `CeruneVm` は他の Backend と同じ `ComputeBackend` です。
+ASM と Native Object には、MIR、SSA、定数畳み込み・コピー除去・定数伝播・ループ不変式の移動をそれぞれ適用した SSA を入力できます。各入力で通常の命令列とレジスタの値を再利用する命令列を選べます。
 
-Cerune の compile / function resolution は演算呼び出しそのものとは分離され、実行対象の準備時に行われます。
-
-Cerune 統合全体の責務境界については [Cerune Integration](../Layer/Cerune-Integration.md) を参照してください。
+[全列挙子](../../crates/backend/whitebase-backend-contract/src/backend.rs)と[実行環境・計測例](../Layer/Cerune-Integration.md)を参照してください。関数の探索や共有ライブラリの準備は `Whitebase::new()` で行い、Runner は準備済みの関数を繰り返し呼んで測ります。
 
 ## Error
 

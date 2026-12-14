@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt};
 
-use cerune_lang::codegen::x86_64::{self, Target};
+use cerune_lang::codegen::x86_64::Target;
 #[path = "../../native_input.rs"]
 mod native_input;
 pub use native_input::NativeInput;
@@ -121,8 +121,8 @@ pub fn emit_add_scalar_f64_asm_from(
     input: NativeInput,
 ) -> Result<String, CeruneAsmAdapterError> {
     input
-        .lower(ADD_SCALAR_F64_SOURCE)
-        .and_then(|mir| x86_64::emit_asm_from_mir(&mir, target.cerune_target(), false))
+        .select(ADD_SCALAR_F64_SOURCE, target.cerune_target())
+        .and_then(|program| program.render_asm())
         .map_err(|error| CeruneAsmAdapterError::Compilation(error.message().to_owned()))
 }
 
