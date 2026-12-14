@@ -46,7 +46,7 @@ flowchart TB
         AsmAdapter["whitebase-asm-adapter"]
         WindowsGnuAdapter["whitebase-windows-gnu-adapter"]
         CeruneVmAdapter["whitebase-cerune-vm-adapter"]
-        FutureCerune["Cerune artifact adapters<br/>C / LLVM / QBE / WAT / ASM / native object<br/>(planned)"]
+        CeruneCode["Cerune code adapters<br/>C / LLVM / QBE / WAT<br/>ASM / Native Object"]
     end
 
     BackendContract["L1 Backend Contract<br/>whitebase-backend-contract<br/>BackendKind / OperationKind / Capability / ComputeBackend / ComputeError"]
@@ -61,8 +61,8 @@ flowchart TB
         CppNative["C++ native implementations<br/>Scalar / AVX"]
         AsmNative["Assembly native implementations<br/>MASM / NASM<br/>Scalar / AVX"]
         WindowsGnuNative["Windows GNU native DLL<br/>GCC / NASM"]
-        CeruneVm["Cerune<br/>cerune-lang / bytecode / VM"]
-        ExternalToolchains["External toolchains / runtimes<br/>(future artifact routes)"]
+        Cerune["Cerune-Lang/Cerune<br/>HIR / MIR / SSA / VM<br/>code generation"]
+        ExternalToolchains["C toolchain / LLVM / QBE<br/>assembler / linker / wasmi"]
     end
 
     %% ========================================================
@@ -122,10 +122,11 @@ flowchart TB
     CppAdapter --> CppNative
     AsmAdapter --> AsmNative
     WindowsGnuAdapter --> WindowsGnuNative
-    CeruneVmAdapter --> CeruneVm
+    CeruneVmAdapter --> Cerune
 
-    Bridge -. "future" .-> FutureCerune
-    FutureCerune -.-> ExternalToolchains
+    Bridge --> CeruneCode
+    CeruneCode --> Cerune
+    CeruneCode --> ExternalToolchains
 
     %% ========================================================
     %% Operations
@@ -140,6 +141,3 @@ flowchart TB
     ControlCenter -.-> Scripts
     ControlPanel -.-> Scripts
     ControlPanel --> WhitebaseWindows
-
-    classDef planned stroke-dasharray: 6 4
-    class FutureCerune,ExternalToolchains planned

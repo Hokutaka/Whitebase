@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt};
 
-use cerune_lang::codegen::x86_64::{self, Target};
+use cerune_lang::codegen::x86_64::Target;
 #[path = "../../native_input.rs"]
 mod native_input;
 pub use native_input::NativeInput;
@@ -109,8 +109,8 @@ pub fn emit_add_scalar_f64_object_from(
     input: NativeInput,
 ) -> Result<Vec<u8>, CeruneNativeAdapterError> {
     input
-        .lower(ADD_SCALAR_F64_SOURCE)
-        .and_then(|mir| x86_64::emit_object_from_mir(&mir, target.cerune_target(), false))
+        .select(ADD_SCALAR_F64_SOURCE, target.cerune_target())
+        .and_then(|program| program.assemble().map(|binary| binary.object))
         .map_err(|error| CeruneNativeAdapterError::Compilation(error.message().to_owned()))
 }
 

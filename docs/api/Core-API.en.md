@@ -40,7 +40,7 @@ whitebase-core = { path = "crates/compute/whitebase-core" }
 
 The current crate version is `0.1.0`. It is intended for workspace-internal use and has `publish = false`.
 
-Core does not expose Cerune-specific APIs or external toolchain concerns. From Core's point of view, Cerune VM is a normal `ComputeBackend`.
+Core calls each Cerune route through `ComputeBackend`.
 
 ## API Summary
 
@@ -53,6 +53,7 @@ Core does not expose Cerune-specific APIs or external toolchain concerns. From C
 | `Whitebase::add_f32(...)` | Element-wise addition of two `f32` arrays |
 | `Whitebase::add_f64(...)` | Element-wise addition of two `f64` arrays |
 | `Whitebase::add_scalar_f64(...)` | Add two scalar `f64` values |
+| `Whitebase::prepare_add_scalar_f64(kind)` | Resolve one addition function for repeated calls |
 | `Whitebase::sum_f64(...)` | Reduce an `f64` array to one sum |
 
 ## Basic Example
@@ -141,7 +142,11 @@ pub fn add_scalar_f64(
 
 Adds two scalar `f64` values using the selected backend.
 
-In addition to native scalar backends, `CeruneVm` exposes this operation. AVX / SIMD backends do not advertise `AddScalarF64`.
+Native scalar backends and all Cerune routes support this operation.
+
+### `prepare_add_scalar_f64`
+
+The method looks up the selected backend and checks availability and support once. Runner does this before it starts the timer. The returned function borrows `Whitebase`.
 
 ### `sum_f64`
 
@@ -161,13 +166,12 @@ The backend contract defines the sum of an empty array as `0.0`.
 
 ### `BackendKind`
 
-The currently defined backend kinds are:
+The table lists Rust, C++ and assembly backends. See [Cerune routes](#choose-a-cerune-route) below.
 
 | `BackendKind` | Display name | Implementation |
 | --- | --- | --- |
 | `RustScalar` | `Rust Scalar` | Rust Scalar |
 | `RustSimd` | `Rust SIMD` | Rust SIMD |
-| `CeruneVm` | `Cerune VM` | Cerune VM |
 | `CppScalar` | `C++ Scalar` | C++ Scalar |
 | `CppAvx` | `C++ AVX` | C++ AVX |
 | `AssemblyScalar` | `Assembly Scalar` | Assembly Scalar |
@@ -179,28 +183,15 @@ The currently defined backend kinds are:
 
 ### Standard Registration
 
-On normal targets, `Whitebase::new()` registers:
+The number of backends registered by `Whitebase::new()` depends on the build target.
 
-```text
-Rust Scalar
-Rust SIMD
-Cerune VM
-C++ Scalar
-C++ AVX
-Assembly Scalar
-Assembly AVX
-```
+| Target | Rust, C++, assembly | Cerune | Total |
+| --- | ---: | ---: | ---: |
+| Windows x64 MSVC | 10 | 36 | 46 |
+| Linux x64 | 6 | 36 | 42 |
+| wasm32 | 6 | 8 | 14 |
 
-On `x86_64-pc-windows-msvc`, it additionally registers:
-
-```text
-Windows GCC Scalar
-Windows GCC AVX
-Windows NASM Scalar
-Windows NASM AVX
-```
-
-Being registered is different from being available in the current execution environment.
+On wasm32 the Cerune entries cover the interpreters. Use `backend_info(kind)?.available` to see whether preparation succeeded for a given route.
 
 ## Capabilities
 
@@ -214,9 +205,7 @@ The current capability model by backend class is:
 | --- | :---: | :---: | :---: | :---: |
 | Native Scalar | ✓ | ✓ | ✓ | ✓ |
 | AVX / SIMD | ✓ | ✓ | — | ✓ |
-| Cerune VM | — | — | ✓ | — |
-
-`CeruneVm` currently supports only `AddScalarF64`.
+| Cerune | — | — | ✓ | — |
 
 Capabilities indicate whether a backend provides an operation. Runtime availability is reported separately through `available`.
 
@@ -229,9 +218,9 @@ Capabilities indicate whether a backend provides an operation. Runtime availabil
 | Native Scalar | `1` | `1` |
 | Rust SIMD (`aarch64` / `wasm32`) | `4` | `2` |
 | 256-bit AVX / SIMD | `8` | `4` |
-| Cerune VM | `0` | `0` |
+| Cerune | `0` | `0` |
 
-`0` means that the backend does not expose a processing width for that array type. Cerune VM currently exposes only scalar `f64` addition, so both vector widths are `0`.
+Cerune provides scalar `f64` addition, so both array widths are `0`.
 
 ### Checking Capabilities
 
@@ -334,33 +323,32 @@ backend invocation failed
 
 Core does not silently fall back to a different backend when one backend is unavailable or fails.
 
-## Cerune VM Backend
+## Choose a Cerune route
 
-`CeruneVm` is a backend adapted from Cerune VM at the L3 Backend Integration layer.
+Choose how to run the same `add(lhs: f64, rhs: f64)` function with `BackendKind`. These two functions check that reusing a value in a register preserves every bit of the result.
 
-```text
-Cerune source
-    ↓
-compile to bytecode
-    ↓
-resolve function
-    ↓
-Cerune VM
-    ↓
-whitebase-cerune-vm-adapter
-    ↓
-whitebase-backend-bridge
-    ↓
-Whitebase Core
+```rust
+use whitebase_core::{BackendKind, ComputeError, Whitebase};
+
+fn compare(wb: &Whitebase) -> Result<(), ComputeError> {
+    let plain = wb.prepare_add_scalar_f64(BackendKind::CeruneNative)?;
+    let reuse = wb.prepare_add_scalar_f64(BackendKind::CeruneNativeMirReuse)?;
+    for (x, y) in [(0.1, 0.2), (-0.0, -0.0)] {
+        assert_eq!(plain(x, y)?.to_bits(), reuse(x, y)?.to_bits());
+    }
+    Ok(())
+}
 ```
 
-Its current capability is `AddScalarF64` only.
+| Route | Examples of `BackendKind` | Count |
+| --- | --- | ---: |
+| HIR, MIR, SSA, SSA after each pass, VM | `CeruneHir`, `CeruneSsaSccpV1`, `CeruneVm` | 8 |
+| C, LLVM, QBE, WAT | `CeruneC`, `CeruneLlvm`, `CeruneQbe`, `CeruneWat` | 4 |
+| ASM and Native Object | `CeruneAsmSsa`, `CeruneNativeSsaCopyElimV1Reuse` | 2 × 6 × 2 |
 
-Cerune-specific bytecode, VM values, and function handles are not exposed through Core. From the Core API, `CeruneVm` behaves like any other `ComputeBackend`.
+ASM and Native Object each accept MIR, SSA, or SSA after constant folding, copy elimination, conditional constant propagation or loop-invariant code motion. Each input supports the default instruction sequence and the variant that reuses register values.
 
-Cerune compilation and function resolution are separated from the operation invocation and are performed while preparing the execution target.
-
-See [Cerune Integration](../Layer/Cerune-Integration.md) for the wider integration boundary.
+See [all variants](../../crates/backend/whitebase-backend-contract/src/backend.rs) and [tools and measurements](../Layer/Cerune-Integration.en.md). `Whitebase::new()` resolves functions and prepares shared libraries. Runner times repeated calls to the prepared functions.
 
 ## Errors
 
