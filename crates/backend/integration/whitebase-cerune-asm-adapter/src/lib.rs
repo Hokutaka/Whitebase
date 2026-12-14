@@ -11,10 +11,16 @@ pub use native_input::NativeInput;
     all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
     all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
 ))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
+    all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
+))]
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[cfg(any(
@@ -309,7 +315,7 @@ fn find_compiler() -> Result<PathBuf, CeruneAsmAdapterError> {
     compiler_candidates()
         .into_iter()
         .find(|compiler| {
-            Command::new(compiler)
+            crate::toolchain::command(compiler)
                 .arg("--version")
                 .output()
                 .is_ok_and(|output| output.status.success())
@@ -324,7 +330,7 @@ fn find_compiler() -> Result<PathBuf, CeruneAsmAdapterError> {
 fn compile_shared_library(source: &Path, output: &Path) -> Result<(), CeruneAsmAdapterError> {
     let compiler = find_compiler()?;
 
-    let mut command = Command::new(&compiler);
+    let mut command = crate::toolchain::command(&compiler);
 
     #[cfg(target_os = "windows")]
     {
