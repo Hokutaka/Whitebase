@@ -8,16 +8,12 @@ use cerune_lang::compile_to_wat;
 use std::sync::Mutex;
 
 #[cfg(not(target_arch = "wasm32"))]
-use wasmi::{Engine, F32, F64, Linker, Module, Store, TypedFunc};
+use wasmi::{Engine, F64, Linker, Module, Store, TypedFunc};
 
 #[cfg(not(target_arch = "wasm32"))]
-const WHITEBASE_ADD_SCALAR_F64_EXPORT: &str = "whitebase_cerune_add_scalar_f64";
+const WHITEBASE_ADD_SCALAR_F64_EXPORT: &str = "add";
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CeruneWatAdapterError {
@@ -64,20 +60,13 @@ impl fmt::Display for CeruneWatAdapterError {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn add_whitebase_host_export(mut wat: String) -> Result<String, CeruneWatAdapterError> {
-    let module_end = wat.rfind(')').ok_or_else(|| {
-        CeruneWatAdapterError::HostGlue("WAT module closing delimiter was not found".to_owned())
-    })?;
-
-    wat.insert_str(
-        module_end,
-        concat!(
-            "  (export \"whitebase_cerune_add_scalar_f64\" ",
-            "(func $cerune_fn_add_0))\n"
-        ),
-    );
-
-    Ok(wat)
+fn add_scalar_library() -> Result<String, CeruneWatAdapterError> {
+    let compilation = cerune_lang::modules::from_source(&format!("pub {ADD_SCALAR_F64_SOURCE}"))
+        .map_err(|e| CeruneWatAdapterError::Compilation(e.diagnostic.message().to_owned()))?;
+    let library =
+        cerune_lang::codegen::wat::emit_library(&compilation, &[WHITEBASE_ADD_SCALAR_F64_EXPORT])
+            .map_err(|e| CeruneWatAdapterError::HostGlue(e.message().to_owned()))?;
+    Ok(library.wat().to_owned())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -90,8 +79,7 @@ pub struct CeruneWatAdapter {
 #[cfg(not(target_arch = "wasm32"))]
 impl CeruneWatAdapter {
     pub fn new() -> Result<Self, CeruneWatAdapterError> {
-        let wat = emit_add_scalar_f64_wat()?;
-        let wat = add_whitebase_host_export(wat)?;
+        let wat = add_scalar_library()?;
 
         let engine = Engine::default();
 
@@ -99,20 +87,7 @@ impl CeruneWatAdapter {
             .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
 
         let mut store = Store::new(&engine, ());
-        let mut linker = Linker::new(&engine);
-
-        linker
-            .func_wrap("cerune", "print_i64", |_value: i64| {})
-            .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
-
-        linker
-            .func_wrap("cerune", "print_f32", |_value: F32| {})
-            .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
-
-        linker
-            .func_wrap("cerune", "print_f64", |_value: F64| {})
-            .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
-
+        let linker = Linker::new(&engine);
         let instance = linker
             .instantiate_and_start(&mut store, &module)
             .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
@@ -158,34 +133,17 @@ mod tests {
     fn emits_add_scalar_f64_wat_artifact() {
         let wat = emit_add_scalar_f64_wat().unwrap();
 
-        assert!(wat.contains(
-            "(func $cerune_fn_add_0 \
-             (param $cerune_lhs f64) \
-             (param $cerune_rhs f64) \
-             (result f64)"
-        ));
         assert!(wat.contains("f64.add"));
-
-        // Cerune currently exposes only its normal module entry point.
-        assert!(wat.contains("(export \"main\" (func $main))"));
-
-        // WAT artifacts expect the host to provide Cerune runtime imports.
-        assert!(wat.contains(
-            "(import \"cerune\" \"print_f64\" \
-             (func $print_f64 (param f64)))"
-        ));
+        assert!(wat.contains(r#"(export "main" (func $main))"#));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn adds_whitebase_export_to_wat_artifact() {
-        let wat = emit_add_scalar_f64_wat().unwrap();
-        let wat = add_whitebase_host_export(wat).unwrap();
-
-        assert!(wat.contains(
-            "(export \"whitebase_cerune_add_scalar_f64\" \
-            (func $cerune_fn_add_0))"
-        ));
+    fn library_exports_only_the_typed_add_function() {
+        let wat = add_scalar_library().unwrap();
+        assert!(wat.contains(r#"(export "add" "#));
+        assert_eq!(wat.matches("(export ").count(), 1);
+        assert!(!wat.contains("(import "));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

@@ -25,3 +25,6 @@ members = [
     "apps/whitebase-server",
     "tools/whitebase-control-center",
 ]
+
+[workspace.dependencies]
+cerune-lang = { git = "https://github.com/Cerune-Lang/Cerune.git", rev = "6cddc9847102fcf02283f39112e435a728a7f7fd" }

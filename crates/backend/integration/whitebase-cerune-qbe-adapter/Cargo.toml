@@ -5,11 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-cerune-lang = {
-    git = "https://github.com/Cerune-Lang/Cerune.git",
-    rev = "85be8ab1719cba577acc7c32404bf481ad141769"
-}
+cerune-lang.workspace = true
 
-[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
+[target.'cfg(all(target_arch = "x86_64", any(target_os = "linux",all(target_os = "windows",target_env = "msvc"))))'.dependencies]
 libloading = "0.9"
 tempfile = "3"

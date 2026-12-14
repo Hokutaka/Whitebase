@@ -2,23 +2,21 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
 use std::{
     env,
     error::Error,
     fmt, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use cerune_lang::compile_to_c;
 use libloading::Library;
 use tempfile::TempDir;
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 const ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64\0";
 
@@ -230,7 +228,7 @@ fn find_c_compiler() -> Result<PathBuf, CeruneCAdapterError> {
         let display = candidate.display().to_string();
         attempts.push(display);
 
-        let available = Command::new(&candidate)
+        let available = crate::toolchain::command(&candidate)
             .arg("--version")
             .output()
             .is_ok_and(|output| output.status.success());
@@ -248,7 +246,7 @@ fn compile_shared_library(
     source: &Path,
     output: &Path,
 ) -> Result<(), CeruneCAdapterError> {
-    let mut command = Command::new(compiler);
+    let mut command = crate::toolchain::command(compiler);
 
     command.arg("-O2").arg("-shared");
 

@@ -2,7 +2,17 @@
 
 use std::{error::Error, fmt};
 
-use cerune_lang::{codegen::x86_64::Target, compile_to_asm_with_target};
+use cerune_lang::codegen::x86_64::Target;
+#[path = "../../native_input.rs"]
+mod native_input;
+pub use native_input::NativeInput;
+
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
+    all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
+))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
 
 #[cfg(any(
     all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
@@ -11,7 +21,6 @@ use cerune_lang::{codegen::x86_64::Target, compile_to_asm_with_target};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[cfg(any(
@@ -32,11 +41,7 @@ use tempfile::TempDir;
 ))]
 const WHITEBASE_ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64";
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 /// Cerune ASM artifactの生成先です。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +114,15 @@ impl Error for CeruneAsmAdapterError {}
 
 /// `f64 + f64 -> f64` のCerune関数をASM artifactとして生成します。
 pub fn emit_add_scalar_f64_asm(target: CeruneAsmTarget) -> Result<String, CeruneAsmAdapterError> {
-    compile_to_asm_with_target(ADD_SCALAR_F64_SOURCE, target.cerune_target())
+    emit_add_scalar_f64_asm_from(target, NativeInput::Mir)
+}
+pub fn emit_add_scalar_f64_asm_from(
+    target: CeruneAsmTarget,
+    input: NativeInput,
+) -> Result<String, CeruneAsmAdapterError> {
+    input
+        .select(ADD_SCALAR_F64_SOURCE, target.cerune_target())
+        .and_then(|program| program.render_asm())
         .map_err(|error| CeruneAsmAdapterError::Compilation(error.message().to_owned()))
 }
 
@@ -158,12 +171,15 @@ pub struct CeruneAsmAdapter {
 
 impl CeruneAsmAdapter {
     pub fn new() -> Result<Self, CeruneAsmAdapterError> {
+        Self::with_input(NativeInput::Mir)
+    }
+    pub fn with_input(input: NativeInput) -> Result<Self, CeruneAsmAdapterError> {
         #[cfg(any(
             all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
             all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
         ))]
         {
-            prepare_native()
+            prepare_native(input)
         }
 
         #[cfg(not(any(
@@ -171,6 +187,7 @@ impl CeruneAsmAdapter {
             all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
         )))]
         {
+            let _ = input;
             Err(CeruneAsmAdapterError::UnsupportedHost)
         }
     }
@@ -202,9 +219,9 @@ impl CeruneAsmAdapter {
     all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
     all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
 ))]
-fn prepare_native() -> Result<CeruneAsmAdapter, CeruneAsmAdapterError> {
+fn prepare_native(input: NativeInput) -> Result<CeruneAsmAdapter, CeruneAsmAdapterError> {
     let target = host_target();
-    let assembly = emit_add_scalar_f64_asm(target)?;
+    let assembly = emit_add_scalar_f64_asm_from(target, input)?;
     let assembly = add_whitebase_wrapper(assembly);
 
     let workspace =
@@ -298,7 +315,7 @@ fn find_compiler() -> Result<PathBuf, CeruneAsmAdapterError> {
     compiler_candidates()
         .into_iter()
         .find(|compiler| {
-            Command::new(compiler)
+            crate::toolchain::command(compiler)
                 .arg("--version")
                 .output()
                 .is_ok_and(|output| output.status.success())
@@ -313,7 +330,7 @@ fn find_compiler() -> Result<PathBuf, CeruneAsmAdapterError> {
 fn compile_shared_library(source: &Path, output: &Path) -> Result<(), CeruneAsmAdapterError> {
     let compiler = find_compiler()?;
 
-    let mut command = Command::new(&compiler);
+    let mut command = crate::toolchain::command(&compiler);
 
     #[cfg(target_os = "windows")]
     {

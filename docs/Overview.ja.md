@@ -14,7 +14,7 @@ Whitebase の目的は、異なる実装や実行環境を同じ観測基盤へ�
 
 - Scalar と SIMD
 - Rust / C++ / Assembly
-- Cerune VM
+- Cerune の HIR・MIR・SSA・VM と生成コード
 - C ABI と FFI
 - Debug / Release ビルド
 - Tauri IPC
@@ -26,61 +26,15 @@ Whitebase の目的は、異なる実装や実行環境を同じ観測基盤へ�
 
 Whitebase は、すべての実装を1つに隠蔽することよりも、経路ごとの差を確認できることを重視します。
 
-## Ceruneとの境界
+## Cerune で同じ関数を呼ぶ
 
-### 現在できること
-
-Whitebase は、Rust・C++・Assembly の計算 Backend に加え、Cerune VM を共通の計算基盤へ接続できます。
-
-現在の Cerune 統合では、Cerune のソースを bytecode へコンパイルし、関数を解決したうえで Cerune VM から `AddScalarF64` を実行します。
+[加算の実行例と実測](Layer/Cerune-Integration.md)では、同じ入力を各経路に渡し、戻り値の 64 ビットと所要時間を確認できます。
+[画素列の比較](Layer/Cerune-Columns.md)では、CPU・SIMD・GPU の計算結果と失敗した位置を照合し、機器の準備と転送にかかる時間も測ります。
 
 ```text
-Cerune Source
-    ↓
-compile to bytecode
-    ↓
-resolve function
-    ↓
-Cerune VM
-    ↓
-whitebase-cerune-vm-adapter
-    ↓
-whitebase-backend-bridge
-    ↓
-Whitebase Core
-    ↓
-Whitebase Runner
+加算の例   add_scalar_f64.ceru → 関数を準備 → Core から呼ぶ → Runner で集計
+画素列の例 contrast.ceru       → SSA を作成 → Kernel で一括計算 → 各回を JSON で出力
 ```
-
-[`ComputeBackend`](../crates/backend/whitebase-backend-contract/src/backend.rs) は、Whitebase の計算 Backend が満たす共通契約です。
-
-[`BackendCapabilities`](../crates/backend/whitebase-backend-contract/src/capabilities.rs) は、各 Backend がどの Operation を提供するかと、配列処理幅の目安を表します。Capability と現在の実行環境での利用可否は別に扱います。
-
-[`Runner`](../crates/compute/whitebase-runner/src/runner.rs) は、Core の演算を利用して、計測・比較・観測を構成します。
-
-[`F64Value`](../crates/compute/whitebase-runner/src/report.rs) は、`f64` の値と IEEE 754 ビット表現をまとめて保持します。
-
-Cerune VM も Core から見ると通常の `ComputeBackend` であり、Cerune 固有の bytecode、VM value、function handle を Core API へ公開しません。
-
-### 連携時の役割分担
-
-Cerune と Whitebase の責務は分離します。
-
-| 担当 | 役割 |
-| --- | --- |
-| Cerune | 構文・型・演算の意味、診断、Cerune IR、bytecode / VM、各種 Emitter |
-| Whitebase Backend Integration | Cerune VM や生成 Artifact を Whitebase Backend として接続するための準備・適合処理 |
-| Whitebase Core | Backend の登録、Capability 確認、利用可否確認、dispatch |
-| Whitebase Runner | 計測、比較、観測、Backend ごとの実行状態の集約 |
-| 利用側の実行環境 | 実行許可、外部 toolchain の提供、必要に応じた隔離や資源制限 |
-
-現在実装されているのは Cerune VM 経路です。
-
-Cerune が生成する C / LLVM / QBE / WAT / Assembly / Native Object などを Whitebase から実行する Artifact 経路は、将来の拡張として分離して扱います。
-
-外部 compiler、assembler、linker、Wasm runtime などの探索・起動・availability 判定を Cerune 自体の責務にはしません。また、それらを `whitebase-core` へ直接持ち込みません。
-
-Cerune 統合の詳細は [Cerune Integration](Layer/Cerune-Integration.md) を参照してください。
 
 ### 対応状況と比較結果
 
@@ -100,44 +54,11 @@ Scalar `f64` observation でも同じ考え方を使い、1つの Backend が利
 
 `matchesReferenceBits` は別の指標です。各 Backend の結果ビットが、入力された10進文字列を正確に加算したあと `f64` へ丸めた参照値と一致するかを表します。
 
-そのため、例えば `0.1 + 0.2` では、
+例えば `0.1 + 0.2` は、全経路が同じビット列を返しても、十進の 0.3 を直接 `f64` に丸めた値より 1 ULP 大きくなります。
 
-- 実行に成功した Backend 同士は同じビットを返す
-- その一方で exact decimal reference とは1 bit 異なる
+### 計測と実行許可
 
-という状態を観測できます。
-
-将来 Artifact 経路を追加するときも、「生成できる」「ビルドできる」「ロードできる」「実行できる」「結果が一致する」を同一の状態として扱いません。
-
-### 記録と実行許可
-
-Cerune VM 経路では、コンパイルと関数解決を演算呼び出しの前に完了させます。
-
-```text
-Preparation
-
-source
-  ↓
-compile to bytecode
-  ↓
-resolve function
-
-Measurement / Observation
-
-arguments
-  ↓
-VM invocation
-  ↓
-result
-```
-
-これにより、通常の Backend 演算時間へ Cerune のコンパイル時間を混ぜません。
-
-将来 Artifact 経路を追加する場合も、可能な限り build / link / load を Preparation として分離し、実際の演算呼び出しと区別します。
-
-コンパイル時間や link 時間そのものを測定する場合は、通常の演算 Benchmark とは別の観測対象として扱います。
-
-外部 toolchain を利用する経路を追加しても、観測データや生成物そのものへコマンド実行権限を持たせません。HTTP、Tauri、Browser などの公開 Interface に、必要性のない外部コマンド実行機能を追加しない方針です。
+Whitebase は関数名の検索、コンパイル、リンク、ロードを終えてから計測を始めます。ホストから引数を渡し、関数を実行し、戻り値を受け取るまでが対象です。実行する外部ツールの選択や実行権限はホスト側で管理します。
 
 ## 動作確認方法
 
@@ -194,7 +115,7 @@ Runner / Whitebase Core
 Backend
 ```
 
-Native 環境では、現在の Platform と Backend の availability に応じて Rust、C++、Assembly、Cerune VM などが利用されます。
+デスクトップでは、利用できる Rust、C++、Assembly、Cerune の各経路で結果を確認できます。
 
 ### GitHub Pages
 
@@ -311,7 +232,7 @@ Whitebase は、責務ごとに Backend Contract、Backend Implementation、Back
 | --- | --- | --- |
 | L1 Backend Contract | Backend 共通契約 | `whitebase-backend-contract` |
 | L2 Backend Implementation | 実計算 | Rust / C++ / Assembly |
-| L3 Backend Integration | Adapter と Backend 統合 | C++ / Assembly / Windows GNU / Cerune VM adapters、`whitebase-backend-bridge` |
+| L3 Backend Integration | Adapter と Backend 統合 | C++ / Assembly / Windows GNU / Cerune adapters、`whitebase-backend-bridge` |
 | L4 Core | Pure Compute | `whitebase-core` |
 | L5 Runner | Applied Compute | `whitebase-runner` |
 | L6 Interface | Application Boundary / Interface Adapter | `whitebase-interface`、HTTP、Tauri、WASM |

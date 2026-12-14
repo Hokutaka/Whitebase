@@ -7,10 +7,13 @@ use std::{error::Error, fmt};
 use cerune_lang::{codegen::llvm::Target, compile_to_llvm_with_target};
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
+#[cfg(not(target_arch = "wasm32"))]
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,11 +22,7 @@ use libloading::Library;
 #[cfg(not(target_arch = "wasm32"))]
 use tempfile::TempDir;
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 #[cfg(not(target_arch = "wasm32"))]
 const ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64\0";
@@ -301,7 +300,7 @@ fn compile_shared_library(
         let compiler_name = compiler.display().to_string();
         attempts.push(compiler_name.clone());
 
-        let mut command = Command::new(&compiler);
+        let mut command = crate::toolchain::command(&compiler);
 
         command.arg(format!("--target={}", target.triple())).args([
             "-O2",

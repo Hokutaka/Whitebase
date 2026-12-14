@@ -6,39 +6,56 @@ use std::{error::Error, fmt};
 
 use cerune_lang::{codegen::qbe::Target, compile_to_qbe_with_target};
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 use libloading::Library;
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 use tempfile::TempDir;
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 const ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64\0";
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 type AddScalarF64Function = unsafe extern "C" fn(f64, f64) -> f64;
 
 /// WhitebaseがCerune QBE生成時に選択するターゲットです。
 ///
-/// 現在CeruneのQBE backendが対応しているのは
-/// Linux x86-64 / GNU環境だけです。
+/// 実行する OS に対応する呼出し規約を QBE とリンカの両方に指定します。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CeruneQbeTarget {
     /// Linux x86-64 / GNU ABI。
     X86_64UnknownLinuxGnu,
+    X86_64PcWindowsMsvc,
 }
 
 impl CeruneQbeTarget {
@@ -47,12 +64,14 @@ impl CeruneQbeTarget {
     pub const fn triple(self) -> &'static str {
         match self {
             Self::X86_64UnknownLinuxGnu => "x86_64-unknown-linux-gnu",
+            Self::X86_64PcWindowsMsvc => "x86_64-pc-windows-msvc",
         }
     }
 
     const fn cerune_target(self) -> Target {
         match self {
             Self::X86_64UnknownLinuxGnu => Target::X86_64UnknownLinuxGnu,
+            Self::X86_64PcWindowsMsvc => Target::X86_64PcWindowsMsvc,
         }
     }
 }
@@ -70,22 +89,34 @@ pub enum CeruneQbeAdapterError {
     },
 
     /// QBE実行ファイルを見つけられませんでした。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     QbeUnavailable,
 
     /// C compilerを見つけられませんでした。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     CompilerUnavailable,
 
     /// ファイルまたはプロセス操作に失敗しました。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     Io {
         operation: &'static str,
         source: io::Error,
     },
 
     /// QBEによるassembly生成に失敗しました。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     QbeFailed {
         program: String,
         status: String,
@@ -93,7 +124,10 @@ pub enum CeruneQbeAdapterError {
     },
 
     /// C compilerによる共有ライブラリ生成に失敗しました。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     CompilerFailed {
         program: String,
         status: String,
@@ -101,11 +135,17 @@ pub enum CeruneQbeAdapterError {
     },
 
     /// 生成した共有ライブラリを読み込めませんでした。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     LibraryLoad { message: String },
 
     /// Whitebase用symbolを解決できませんでした。
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     SymbolLoad { message: String },
 }
 
@@ -129,22 +169,34 @@ impl fmt::Display for CeruneQbeAdapterError {
                 )
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::QbeUnavailable => {
                 write!(formatter, "QBE executable is unavailable")
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::CompilerUnavailable => {
                 write!(formatter, "C compiler is unavailable")
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::Io { operation, source } => {
                 write!(formatter, "{operation} failed: {source}")
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::QbeFailed {
                 program,
                 status,
@@ -153,7 +205,10 @@ impl fmt::Display for CeruneQbeAdapterError {
                 write!(formatter, "QBE failed ({program}, {status}): {stderr}")
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::CompilerFailed {
                 program,
                 status,
@@ -165,12 +220,18 @@ impl fmt::Display for CeruneQbeAdapterError {
                 )
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::LibraryLoad { message } => {
                 write!(formatter, "failed to load QBE shared library: {message}")
             }
 
-            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+            ))]
             Self::SymbolLoad { message } => {
                 write!(formatter, "failed to load QBE symbol: {message}")
             }
@@ -179,7 +240,10 @@ impl fmt::Display for CeruneQbeAdapterError {
 }
 
 impl Error for CeruneQbeAdapterError {
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
@@ -205,13 +269,22 @@ pub fn emit_add_scalar_f64_qbe(target: CeruneQbeTarget) -> Result<String, Cerune
 /// Cerune QBE artifactをnative共有ライブラリとして実行します。
 #[derive(Debug)]
 pub struct CeruneQbeAdapter {
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     add_scalar_f64: AddScalarF64Function,
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     _library: Library,
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     _workspace: TempDir,
 }
 
@@ -224,12 +297,22 @@ impl CeruneQbeAdapter {
     /// QBE native実行に必要なtoolchainを準備できない場合は
     /// [`CeruneQbeAdapterError`]を返します。
     pub fn new() -> Result<Self, CeruneQbeAdapterError> {
-        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+        ))]
         {
-            Self::prepare_linux()
+            Self::prepare(if cfg!(windows) {
+                CeruneQbeTarget::X86_64PcWindowsMsvc
+            } else {
+                CeruneQbeTarget::X86_64UnknownLinuxGnu
+            })
         }
 
-        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+        #[cfg(not(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+        )))]
         {
             Err(CeruneQbeAdapterError::UnsupportedHost {
                 architecture: std::env::consts::ARCH,
@@ -241,7 +324,10 @@ impl CeruneQbeAdapter {
     /// 準備済みのQBE native関数で`f64`スカラー値を加算します。
     #[must_use]
     pub fn add_scalar_f64(&self, lhs: f64, rhs: f64) -> f64 {
-        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+        ))]
         {
             // SAFETY:
             // `new`でWhitebase所有の固定symbolを解決し、
@@ -249,15 +335,21 @@ impl CeruneQbeAdapter {
             unsafe { (self.add_scalar_f64)(lhs, rhs) }
         }
 
-        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+        #[cfg(not(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+        )))]
         {
             let _ = (lhs, rhs);
             unreachable!("CeruneQbeAdapter cannot be constructed on an unsupported host");
         }
     }
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-    fn prepare_linux() -> Result<Self, CeruneQbeAdapterError> {
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
+    fn prepare(target: CeruneQbeTarget) -> Result<Self, CeruneQbeAdapterError> {
         let workspace = tempfile::tempdir().map_err(|source| CeruneQbeAdapterError::Io {
             operation: "create QBE temporary directory",
             source,
@@ -265,9 +357,12 @@ impl CeruneQbeAdapter {
 
         let qbe_path = workspace.path().join("add_scalar_f64.ssa");
         let assembly_path = workspace.path().join("add_scalar_f64.s");
-        let library_path = workspace.path().join("libwhitebase_cerune_qbe.so");
+        let library_path = workspace.path().join(format!(
+            "whitebase_cerune_qbe.{}",
+            env::consts::DLL_EXTENSION
+        ));
 
-        let mut qbe = emit_add_scalar_f64_qbe(CeruneQbeTarget::X86_64UnknownLinuxGnu)?;
+        let mut qbe = emit_add_scalar_f64_qbe(target)?;
 
         qbe.push_str(qbe_host_glue());
 
@@ -276,7 +371,7 @@ impl CeruneQbeAdapter {
             source,
         })?;
 
-        compile_qbe_to_assembly(&qbe_path, &assembly_path)?;
+        compile_qbe_to_assembly(target, &qbe_path, &assembly_path)?;
         compile_shared_library(&assembly_path, &library_path)?;
 
         // SAFETY:
@@ -309,7 +404,10 @@ impl CeruneQbeAdapter {
     }
 }
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 fn qbe_host_glue() -> &'static str {
     r#"
 
@@ -321,12 +419,23 @@ export function d $whitebase_cerune_add_scalar_f64(d %lhs, d %rhs) {
 "#
 }
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-fn compile_qbe_to_assembly(input: &Path, output: &Path) -> Result<(), CeruneQbeAdapterError> {
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
+fn compile_qbe_to_assembly(
+    target: CeruneQbeTarget,
+    input: &Path,
+    output: &Path,
+) -> Result<(), CeruneQbeAdapterError> {
     for program in qbe_candidates() {
-        let result = Command::new(&program)
+        let mut command = crate::toolchain::command(&program);
+        let result = command
             .arg("-t")
-            .arg("amd64_sysv")
+            .arg(match target {
+                CeruneQbeTarget::X86_64UnknownLinuxGnu => "amd64_sysv",
+                CeruneQbeTarget::X86_64PcWindowsMsvc => "amd64_win",
+            })
             .arg("-o")
             .arg(output)
             .arg(input)
@@ -354,16 +463,24 @@ fn compile_qbe_to_assembly(input: &Path, output: &Path) -> Result<(), CeruneQbeA
     Err(CeruneQbeAdapterError::QbeUnavailable)
 }
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 fn compile_shared_library(input: &Path, output: &Path) -> Result<(), CeruneQbeAdapterError> {
     for program in compiler_candidates() {
-        let result = Command::new(&program)
-            .arg("-shared")
-            .arg("-fPIC")
-            .arg(input)
-            .arg("-o")
-            .arg(output)
-            .output();
+        let mut command = crate::toolchain::command(&program);
+        command.arg("-shared");
+        if cfg!(windows) {
+            command.args([
+                "--target=x86_64-pc-windows-msvc",
+                "-fuse-ld=lld",
+                "-Wl,/export:whitebase_cerune_add_scalar_f64",
+            ]);
+        } else {
+            command.arg("-fPIC");
+        }
+        let result = command.arg(input).arg("-o").arg(output).output();
 
         match result {
             Ok(result) if result.status.success() => return Ok(()),
@@ -387,25 +504,31 @@ fn compile_shared_library(input: &Path, output: &Path) -> Result<(), CeruneQbeAd
     Err(CeruneQbeAdapterError::CompilerUnavailable)
 }
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 fn qbe_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-
-    if let Some(program) = env::var_os("WHITEBASE_QBE") {
-        candidates.push(PathBuf::from(program));
-    }
-
-    if let Some(program) = env::var_os("QBE") {
-        candidates.push(PathBuf::from(program));
-    }
-
-    candidates.push(PathBuf::from("qbe"));
-
-    candidates
+    vec![
+        env::var_os("WHITEBASE_QBE")
+            .or_else(|| env::var_os("QBE"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("qbe")),
+    ]
 }
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 fn compiler_candidates() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        return vec![
+            env::var_os("WHITEBASE_CLANG")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("clang")),
+        ];
+    }
     let mut candidates = Vec::new();
 
     if let Some(program) = env::var_os("CC") {
@@ -424,6 +547,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn emits_windows_abi() {
+        let qbe = emit_add_scalar_f64_qbe(CeruneQbeTarget::X86_64PcWindowsMsvc).unwrap();
+        assert!(qbe.starts_with("# target: x86_64-pc-windows-msvc (qbe -t amd64_win)"));
+    }
+
+    #[test]
     fn emits_linux_add_scalar_f64_qbe_artifact() {
         let qbe = emit_add_scalar_f64_qbe(CeruneQbeTarget::X86_64UnknownLinuxGnu).unwrap();
 
@@ -433,7 +562,10 @@ mod tests {
         assert!(qbe.contains("export function w $main()"));
     }
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     #[test]
     fn prepares_and_executes_qbe_add_scalar_f64() {
         let adapter = match CeruneQbeAdapter::new() {
@@ -448,7 +580,10 @@ mod tests {
         assert_eq!(result.to_bits(), 0x3fd3_3333_3333_3334);
     }
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+    ))]
     #[test]
     fn reuses_prepared_qbe_function() {
         let adapter = match CeruneQbeAdapter::new() {

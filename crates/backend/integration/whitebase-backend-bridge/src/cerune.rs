@@ -2,7 +2,7 @@ use whitebase_backend_contract::{
     BackendCapabilities, BackendKind, ComputeBackend, ComputeError, OperationKind,
 };
 
-use whitebase_cerune_vm_adapter::{CeruneVmAdapter, CeruneVmAdapterError};
+use whitebase_cerune_vm_adapter::{CeruneFunctionAdapter, CeruneVmAdapterError, IrRoute};
 
 #[cfg(not(target_arch = "wasm32"))]
 use whitebase_cerune_c_adapter::{CeruneCAdapter, CeruneCAdapterError};
@@ -24,25 +24,43 @@ use whitebase_cerune_native_adapter::{CeruneNativeAdapter, CeruneNativeAdapterEr
 
 use crate::backend_failure;
 
-/// Cerune VMによる計算バックエンドです。
+/// 準備済みの関数をホストから直接呼ぶ経路です。
 #[derive(Debug, Clone)]
-pub struct CeruneVmBackend {
-    adapter: Result<CeruneVmAdapter, CeruneVmAdapterError>,
+pub struct CeruneFunctionBackend {
+    kind: BackendKind,
+    adapter: Result<CeruneFunctionAdapter, CeruneVmAdapterError>,
 }
 
-impl CeruneVmBackend {
-    /// Cerune VMの実行対象を準備します。
-    ///
-    /// コンパイルと関数解決はここで完了し、演算呼び出し中には行いません。
+pub type CeruneVmBackend = CeruneFunctionBackend;
+
+impl CeruneFunctionBackend {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            adapter: CeruneVmAdapter::new(),
+            kind: BackendKind::CeruneVm,
+            adapter: CeruneFunctionAdapter::new(),
         }
+    }
+    #[must_use]
+    pub fn ir_backends() -> [Self; 7] {
+        use BackendKind::*;
+        [
+            (CeruneHir, IrRoute::Hir),
+            (CeruneMir, IrRoute::Mir),
+            (CeruneSsa, IrRoute::Ssa),
+            (CeruneSsaConstFoldV1, IrRoute::SsaConstFoldV1),
+            (CeruneSsaCopyElimV1, IrRoute::SsaCopyElimV1),
+            (CeruneSsaSccpV1, IrRoute::SsaSccpV1),
+            (CeruneSsaLicmV1, IrRoute::SsaLicmV1),
+        ]
+        .map(|(kind, route)| Self {
+            kind,
+            adapter: CeruneFunctionAdapter::from_ir(route),
+        })
     }
 }
 
-impl Default for CeruneVmBackend {
+impl Default for CeruneFunctionBackend {
     fn default() -> Self {
         Self::new()
     }
@@ -257,6 +275,7 @@ impl Default for CeruneWatBackend {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub struct CeruneNativeBackend {
+    kind: BackendKind,
     adapter: Result<CeruneNativeAdapter, CeruneNativeAdapterError>,
 }
 
@@ -269,8 +288,58 @@ impl CeruneNativeBackend {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            kind: BackendKind::CeruneNative,
             adapter: CeruneNativeAdapter::new(),
         }
+    }
+    #[must_use]
+    pub fn ssa_backends() -> [Self; 5] {
+        use whitebase_cerune_native_adapter::NativeInput;
+        [
+            (BackendKind::CeruneNativeSsa, NativeInput::Ssa),
+            (
+                BackendKind::CeruneNativeSsaConstFoldV1,
+                NativeInput::SsaConstFoldV1,
+            ),
+            (
+                BackendKind::CeruneNativeSsaCopyElimV1,
+                NativeInput::SsaCopyElimV1,
+            ),
+            (BackendKind::CeruneNativeSsaSccpV1, NativeInput::SsaSccpV1),
+            (BackendKind::CeruneNativeSsaLicmV1, NativeInput::SsaLicmV1),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneNativeAdapter::with_input(input),
+        })
+    }
+    #[must_use]
+    pub fn register_reuse_backends() -> [Self; 6] {
+        use whitebase_cerune_native_adapter::NativeInput;
+        [
+            (BackendKind::CeruneNativeMirReuse, NativeInput::MirReuse),
+            (BackendKind::CeruneNativeSsaReuse, NativeInput::SsaReuse),
+            (
+                BackendKind::CeruneNativeSsaConstFoldV1Reuse,
+                NativeInput::SsaConstFoldV1Reuse,
+            ),
+            (
+                BackendKind::CeruneNativeSsaCopyElimV1Reuse,
+                NativeInput::SsaCopyElimV1Reuse,
+            ),
+            (
+                BackendKind::CeruneNativeSsaSccpV1Reuse,
+                NativeInput::SsaSccpV1Reuse,
+            ),
+            (
+                BackendKind::CeruneNativeSsaLicmV1Reuse,
+                NativeInput::SsaLicmV1Reuse,
+            ),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneNativeAdapter::with_input(input),
+        })
     }
 }
 
@@ -284,7 +353,7 @@ impl Default for CeruneNativeBackend {
 #[cfg(not(target_arch = "wasm32"))]
 impl ComputeBackend for CeruneNativeBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::CeruneNative
+        self.kind
     }
 
     fn capabilities(&self) -> BackendCapabilities {
@@ -351,6 +420,7 @@ impl ComputeBackend for CeruneWatBackend {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub struct CeruneAsmBackend {
+    kind: BackendKind,
     adapter: Result<CeruneAsmAdapter, CeruneAsmAdapterError>,
 }
 
@@ -363,8 +433,58 @@ impl CeruneAsmBackend {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            kind: BackendKind::CeruneAsm,
             adapter: CeruneAsmAdapter::new(),
         }
+    }
+    #[must_use]
+    pub fn ssa_backends() -> [Self; 5] {
+        use whitebase_cerune_asm_adapter::NativeInput;
+        [
+            (BackendKind::CeruneAsmSsa, NativeInput::Ssa),
+            (
+                BackendKind::CeruneAsmSsaConstFoldV1,
+                NativeInput::SsaConstFoldV1,
+            ),
+            (
+                BackendKind::CeruneAsmSsaCopyElimV1,
+                NativeInput::SsaCopyElimV1,
+            ),
+            (BackendKind::CeruneAsmSsaSccpV1, NativeInput::SsaSccpV1),
+            (BackendKind::CeruneAsmSsaLicmV1, NativeInput::SsaLicmV1),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneAsmAdapter::with_input(input),
+        })
+    }
+    #[must_use]
+    pub fn register_reuse_backends() -> [Self; 6] {
+        use whitebase_cerune_asm_adapter::NativeInput;
+        [
+            (BackendKind::CeruneAsmMirReuse, NativeInput::MirReuse),
+            (BackendKind::CeruneAsmSsaReuse, NativeInput::SsaReuse),
+            (
+                BackendKind::CeruneAsmSsaConstFoldV1Reuse,
+                NativeInput::SsaConstFoldV1Reuse,
+            ),
+            (
+                BackendKind::CeruneAsmSsaCopyElimV1Reuse,
+                NativeInput::SsaCopyElimV1Reuse,
+            ),
+            (
+                BackendKind::CeruneAsmSsaSccpV1Reuse,
+                NativeInput::SsaSccpV1Reuse,
+            ),
+            (
+                BackendKind::CeruneAsmSsaLicmV1Reuse,
+                NativeInput::SsaLicmV1Reuse,
+            ),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneAsmAdapter::with_input(input),
+        })
     }
 }
 
@@ -378,7 +498,7 @@ impl Default for CeruneAsmBackend {
 #[cfg(not(target_arch = "wasm32"))]
 impl ComputeBackend for CeruneAsmBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::CeruneAsm
+        self.kind
     }
 
     fn capabilities(&self) -> BackendCapabilities {
@@ -408,9 +528,9 @@ impl ComputeBackend for CeruneAsmBackend {
     }
 }
 
-impl ComputeBackend for CeruneVmBackend {
+impl ComputeBackend for CeruneFunctionBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::CeruneVm
+        self.kind
     }
 
     fn capabilities(&self) -> BackendCapabilities {

@@ -3,24 +3,18 @@
 
 **日本語** | [English](README.en.md)
 
-学習・実験用リポジトリです。
-
 # Whitebase
-Whitebaseは、基盤となる実装を作りながら試すための実験場所です。
 
-Whitebase Coreを中心としたモノレポとして構成されています。
+Whitebase は、同じ計算を Rust、C++、Assembly、Cerune で実行し、値や処理時間を比べるための実験用リポジトリです。
 
-このリポジトリでは、利用者向けの機能を実行結果・グラフ・その他の可視化に絞っています。
-具体的なアプリケーションや用途固有の実装は、別のプロジェクトとして扱います。
-
-現在は、Rust、C++、Assembly、Ceruneを使った`f32` / `f64`の小さな計算処理を中心に、Scalar、SIMD、VMなど異なる実行経路を実装・比較しています。
+例えば Whitebase Core から加算を呼び出し、Runner で戻り値と時間を記録できます。浮動小数点の加算ではゼロの符号まで調べます。画素列の例では Cerune の計算機能を直接呼び、誤りが起きた位置や GPU への転送時間を記録します。用途ごとのアプリケーションは各プロジェクトで開発しています。
 
 実験用プロジェクトのため、利用は自己責任でお願いします。
 
-内容については、以下を確認してください。
-
 ## Documentation
 
+- [Cerune の経路別の呼出し方と実測結果](docs/Layer/Cerune-Integration.md)
+- [画素列を CPU・SIMD・GPU で処理する例と計測方法](docs/Layer/Cerune-Columns.md)
 - [詳しい説明](/docs/Overview.ja.md)
 - [プロジェクト構成](docs/project-tree.md)
 - [レイヤーの説明](docs/Layer/Layer-Overview.md)

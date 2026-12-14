@@ -43,18 +43,77 @@ fn reports_all_standard_backends() {
     let whitebase = Whitebase::new();
 
     let expected = if cfg!(target_arch = "wasm32") {
-        7
+        14
     } else if cfg!(all(
         target_arch = "x86_64",
         target_os = "windows",
         target_env = "msvc"
     )) {
-        17
+        46
     } else {
-        13
+        42
     };
 
-    assert_eq!(whitebase.backends().len(), expected);
+    let backends = whitebase.backends();
+    let kinds: std::collections::HashSet<_> = backends.iter().map(|info| info.kind).collect();
+    assert_eq!(backends.len(), expected);
+    assert_eq!(kinds.len(), expected, "duplicate backend registration");
+    use whitebase_core::BackendKind::*;
+    #[cfg(not(target_arch = "wasm32"))]
+    for kind in [
+        CeruneAsmSsa,
+        CeruneAsmSsaConstFoldV1,
+        CeruneAsmSsaCopyElimV1,
+        CeruneAsmSsaSccpV1,
+        CeruneAsmSsaLicmV1,
+        CeruneAsmMirReuse,
+        CeruneAsmSsaReuse,
+        CeruneAsmSsaConstFoldV1Reuse,
+        CeruneAsmSsaCopyElimV1Reuse,
+        CeruneAsmSsaSccpV1Reuse,
+        CeruneAsmSsaLicmV1Reuse,
+        CeruneNativeSsa,
+        CeruneNativeSsaConstFoldV1,
+        CeruneNativeSsaCopyElimV1,
+        CeruneNativeSsaSccpV1,
+        CeruneNativeSsaLicmV1,
+        CeruneNativeMirReuse,
+        CeruneNativeSsaReuse,
+        CeruneNativeSsaConstFoldV1Reuse,
+        CeruneNativeSsaCopyElimV1Reuse,
+        CeruneNativeSsaSccpV1Reuse,
+        CeruneNativeSsaLicmV1Reuse,
+    ] {
+        let info = whitebase.backend_info(kind).unwrap();
+        assert!(info.capabilities.supports(OperationKind::AddScalarF64));
+        if info.available {
+            let add = whitebase.prepare_add_scalar_f64(kind).unwrap();
+            for (a, b) in [(0.1, 0.2), (-0.0, -0.0), (f64::from_bits(1), 0.0)] {
+                assert_eq!(add(a, b).unwrap().to_bits(), (a + b).to_bits(), "{kind:?}");
+            }
+        } else {
+            assert!(matches!(
+                whitebase.prepare_add_scalar_f64(kind),
+                Err(whitebase_core::ComputeError::BackendUnavailable { .. })
+            ));
+        }
+    }
+    for kind in [
+        CeruneHir,
+        CeruneMir,
+        CeruneSsa,
+        CeruneSsaConstFoldV1,
+        CeruneSsaCopyElimV1,
+        CeruneSsaSccpV1,
+        CeruneSsaLicmV1,
+        CeruneVm,
+    ] {
+        let info = whitebase.backend_info(kind).unwrap();
+        assert!(
+            info.available && info.capabilities.supports(OperationKind::AddScalarF64),
+            "{kind:?}"
+        );
+    }
 }
 
 #[test]

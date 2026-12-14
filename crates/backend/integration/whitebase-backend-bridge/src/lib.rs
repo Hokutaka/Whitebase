@@ -34,7 +34,7 @@ use whitebase_backend_contract::{BackendKind, ComputeError};
 ))]
 pub use assembly::{AssemblyAvxBackend, AssemblyScalarBackend};
 
-pub use cerune::CeruneVmBackend;
+pub use cerune::{CeruneFunctionBackend, CeruneVmBackend};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use cerune::CeruneCBackend;

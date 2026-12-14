@@ -9,10 +9,10 @@ pub struct TimingSummary {
     /// 合計実行時間。
     pub total_nanoseconds: u128,
 
-    /// 最短実行時間。
+    /// 最短実行時間。スカラーの一括計測では 1 回あたりの下限を切り捨てで表します。
     pub minimum_nanoseconds: u128,
 
-    /// 最長実行時間。
+    /// 最長実行時間。スカラーの一括計測では 1 回あたりの上限を切り上げで表します。
     pub maximum_nanoseconds: u128,
 
     /// 平均実行時間。
@@ -116,7 +116,7 @@ pub enum ScalarF64BackendStatus {
         /// バックエンドが返した値とビット表現。
         result: F64Value,
 
-        /// 正確な10進加算結果を`f64`へ丸めた参照値とビット一致したかどうか。
+        /// 選んだ実行経路の結果または十進加算の参照値とビット単位で一致したかどうか。
         matches_reference_bits: bool,
     },
 
