@@ -7,10 +7,13 @@ use std::{error::Error, fmt};
 use cerune_lang::{codegen::llvm::Target, compile_to_llvm_with_target};
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
+#[cfg(not(target_arch = "wasm32"))]
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -297,7 +300,7 @@ fn compile_shared_library(
         let compiler_name = compiler.display().to_string();
         attempts.push(compiler_name.clone());
 
-        let mut command = Command::new(&compiler);
+        let mut command = crate::toolchain::command(&compiler);
 
         command.arg(format!("--target={}", target.triple())).args([
             "-O2",

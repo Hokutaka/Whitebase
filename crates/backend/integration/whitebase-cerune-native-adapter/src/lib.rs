@@ -184,6 +184,13 @@ impl CeruneNativeAdapter {
     all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
     all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
 ))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
+    all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
+))]
 mod native {
     use super::{
         CeruneNativeAdapterError, CeruneNativeTarget, NativeInput, emit_add_scalar_f64_object_from,
@@ -192,7 +199,6 @@ mod native {
     use std::{
         env, fs,
         path::{Path, PathBuf},
-        process::Command,
     };
 
     use libloading::Library;
@@ -419,7 +425,7 @@ mod native {
     ) -> Result<(), CeruneNativeAdapterError> {
         let objcopy = find_objcopy()?;
 
-        let globalize = Command::new(&objcopy)
+        let globalize = crate::toolchain::command(&objcopy)
             .arg(format!("--globalize-symbol={CERUNE_ADD_SCALAR_F64_SYMBOL}"))
             .arg(input)
             .arg(globalized)
@@ -432,7 +438,7 @@ mod native {
             ));
         }
 
-        let redefine = Command::new(&objcopy)
+        let redefine = crate::toolchain::command(&objcopy)
         .arg(format!(
             "--redefine-sym={CERUNE_ADD_SCALAR_F64_SYMBOL}={WHITEBASE_ADD_SCALAR_F64_SYMBOL_NAME}"
         ))
@@ -541,7 +547,7 @@ mod native {
         objcopy_candidates()
             .into_iter()
             .find(|tool| {
-                Command::new(tool)
+                crate::toolchain::command(tool)
                     .arg("--version")
                     .output()
                     .is_ok_and(|output| output.status.success())
@@ -580,7 +586,7 @@ mod native {
         compiler_candidates()
             .into_iter()
             .find(|compiler| {
-                Command::new(compiler)
+                crate::toolchain::command(compiler)
                     .arg("--version")
                     .output()
                     .is_ok_and(|output| output.status.success())
@@ -591,7 +597,7 @@ mod native {
     fn link_shared_library(object: &Path, output: &Path) -> Result<(), CeruneNativeAdapterError> {
         let compiler = find_compiler()?;
 
-        let mut command = Command::new(compiler);
+        let mut command = crate::toolchain::command(compiler);
 
         #[cfg(target_os = "windows")]
         {

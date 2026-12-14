@@ -10,10 +10,16 @@ use cerune_lang::{codegen::qbe::Target, compile_to_qbe_with_target};
     target_arch = "x86_64",
     any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
 ))]
+#[path = "../../toolchain.rs"]
+mod toolchain;
+
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", all(target_os = "windows", target_env = "msvc"))
+))]
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[cfg(all(
@@ -423,9 +429,7 @@ fn compile_qbe_to_assembly(
     output: &Path,
 ) -> Result<(), CeruneQbeAdapterError> {
     for program in qbe_candidates() {
-        let mut command = Command::new(&program);
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
+        let mut command = crate::toolchain::command(&program);
         let result = command
             .arg("-t")
             .arg(match target {
@@ -465,9 +469,7 @@ fn compile_qbe_to_assembly(
 ))]
 fn compile_shared_library(input: &Path, output: &Path) -> Result<(), CeruneQbeAdapterError> {
     for program in compiler_candidates() {
-        let mut command = Command::new(&program);
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
+        let mut command = crate::toolchain::command(&program);
         command.arg("-shared");
         if cfg!(windows) {
             command.args([
