@@ -47,6 +47,32 @@ impl Runner {
         })
     }
 
+    /// 選んだ経路で 1 回ずつ加算し、参照経路の結果と 64 ビットすべてを照合します。
+    /// 同じ対象が複数回指定されたときは最初の位置に 1 回だけ記録します。
+    pub fn compare_add_scalar_f64(
+        &self,
+        lhs: f64,
+        rhs: f64,
+        reference: BackendKind,
+        targets: &[BackendKind],
+    ) -> Result<(AddScalarF64Report, Vec<ScalarF64BackendObservation>), RunnerError> {
+        let targets = validate_and_deduplicate_backends(targets)?;
+        self.validate_reference_backend(reference)?;
+        let report = self.run_add_scalar_f64(reference, lhs, rhs)?;
+        let available = targets.into_iter().map(|kind| {
+            let available = self.whitebase.backend_info(kind).is_ok_and(|i| i.available);
+            (kind, available)
+        });
+        let observations = observe_scalar_f64_backends(available, report.result, |kind| {
+            if kind == reference {
+                Ok(report.result)
+            } else {
+                self.run_add_scalar_f64(kind, lhs, rhs).map(|r| r.result)
+            }
+        })?;
+        Ok((report, observations))
+    }
+
     /// `AddScalarF64`に対応する全バックエンドで`f64`スカラー加算を反復実行し、
     /// 1呼び出しあたりの実行時間と参照結果との比較結果を返します。
     ///
@@ -58,14 +84,6 @@ impl Runner {
         rhs: f64,
         config: &RunnerConfig,
     ) -> Result<Vec<BackendRunResult>, RunnerError> {
-        validate_iteration_config(config)?;
-        validate_absolute_tolerance(config.absolute_tolerance_f64)?;
-        self.validate_reference_backend(config.reference_backend)?;
-
-        let reference_result = self
-            .whitebase
-            .add_scalar_f64(config.reference_backend, lhs, rhs)?;
-
         let backends = self
             .whitebase
             .backends()
@@ -74,10 +92,24 @@ impl Runner {
             .map(|info| info.kind)
             .collect::<Vec<_>>();
 
-        if backends.is_empty() {
-            return Err(RunnerError::NoBackends);
-        }
+        self.measure_add_scalar_f64(lhs, rhs, &backends, config)
+    }
 
+    /// 指定した経路だけを指定順に測定します。重複した名前は最初の 1 件を使います。
+    pub fn measure_add_scalar_f64(
+        &self,
+        lhs: f64,
+        rhs: f64,
+        targets: &[BackendKind],
+        config: &RunnerConfig,
+    ) -> Result<Vec<BackendRunResult>, RunnerError> {
+        validate_iteration_config(config)?;
+        validate_absolute_tolerance(config.absolute_tolerance_f64)?;
+        let backends = validate_and_deduplicate_backends(targets)?;
+        self.validate_reference_backend(config.reference_backend)?;
+        let reference_result = self
+            .whitebase
+            .add_scalar_f64(config.reference_backend, lhs, rhs)?;
         let mut results = Vec::with_capacity(backends.len());
 
         for backend in backends {
@@ -290,7 +322,8 @@ impl Runner {
         }
 
         let measured_iterations = config.measured_iterations.min(MAX_ITERATIONS);
-        let mut durations = Vec::with_capacity(MAX_ITERATIONS);
+        let mut durations = Vec::with_capacity(measured_iterations);
+        let mut results = Vec::with_capacity(measured_iterations);
         let mut output = None;
 
         for _ in 0..measured_iterations {
@@ -307,19 +340,15 @@ impl Runner {
             }
 
             durations.push(started_at.elapsed());
+            results.push(output.expect("nonempty scalar batch"));
         }
-
-        let output = output.expect("measured iterations are validated");
+        let expected = vec![reference_result; measured_iterations];
 
         BackendRunResult {
             backend,
             status: BackendRunStatus::Completed {
                 timing: summarize_scalar_batch_timings(&durations, SCALAR_F64_BATCH_SIZE),
-                comparison: compare_outputs_f64(
-                    std::slice::from_ref(&output),
-                    std::slice::from_ref(&reference_result),
-                    config.absolute_tolerance_f64,
-                ),
+                comparison: compare_outputs_f64(&results, &expected, config.absolute_tolerance_f64),
             },
         }
     }
@@ -659,7 +688,7 @@ fn summarize_scalar_batch_timings(durations: &[Duration], batch_size: usize) -> 
         iterations: total_calls,
         total_nanoseconds,
         minimum_nanoseconds: minimum.as_nanos() / batch_size as u128,
-        maximum_nanoseconds: maximum.as_nanos() / batch_size as u128,
+        maximum_nanoseconds: maximum.as_nanos().div_ceil(batch_size as u128),
         mean_nanoseconds: total_nanoseconds as f64 / total_calls as f64,
     })
 }
@@ -864,6 +893,87 @@ mod tests {
 
         assert_eq!(summary.minimum_nanoseconds, 100_000);
         assert_eq!(summary.maximum_nanoseconds, 200_000);
+    }
+
+    #[test]
+    fn scalar_batch_bounds_include_fractional_nanoseconds() {
+        let time = super::summarize_scalar_batch_timings(&[std::time::Duration::from_nanos(37)], 2);
+        let crate::TimingMeasurement::Measured(t) = time else {
+            panic!()
+        };
+        assert_eq!(
+            (
+                t.minimum_nanoseconds,
+                t.mean_nanoseconds,
+                t.maximum_nanoseconds
+            ),
+            (18, 18.5, 19)
+        );
+    }
+
+    #[test]
+    fn measures_only_requested_backends_in_first_seen_order() {
+        use BackendKind::*;
+        let config = RunnerConfig {
+            reference_backend: CeruneVm,
+            warmup_iterations: 0,
+            measured_iterations: 1,
+            ..RunnerConfig::default()
+        };
+        let rows = Runner::new()
+            .measure_add_scalar_f64(0.1, 0.2, &[CeruneHir, CeruneHir, RustScalar], &config)
+            .unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.backend).collect::<Vec<_>>(),
+            [CeruneHir, RustScalar]
+        );
+        for row in rows {
+            assert!(
+                matches!(row.status,BackendRunStatus::Completed{comparison,..} if comparison.matches_reference)
+            );
+        }
+    }
+
+    #[test]
+    fn compares_cerune_executors_with_a_selected_reference() {
+        use BackendKind::*;
+        let runner = Runner::new();
+        let targets = [
+            CeruneHir,
+            CeruneMir,
+            CeruneSsa,
+            CeruneSsaConstFoldV1,
+            CeruneVm,
+            CeruneHir,
+        ];
+        for (lhs, rhs) in [
+            (0.1, 0.2),
+            (-0.0, -0.0),
+            (f64::MIN_POSITIVE, -f64::MIN_POSITIVE),
+        ] {
+            let (reference, observations) = runner
+                .compare_add_scalar_f64(lhs, rhs, CeruneVm, &targets)
+                .unwrap();
+            assert_eq!(reference.result.bits, (lhs + rhs).to_bits());
+            assert_eq!(observations.len(), 5);
+            for (kind, o) in targets.into_iter().zip(observations) {
+                assert_eq!(kind, o.backend);
+                assert!(
+                    matches!(
+                        o.status,
+                        ScalarF64BackendStatus::Completed {
+                            matches_reference_bits: true,
+                            ..
+                        }
+                    ),
+                    "{o:?}"
+                );
+            }
+        }
+        assert!(matches!(
+            runner.compare_add_scalar_f64(1.0, 2.0, CeruneHir, &[]),
+            Err(RunnerError::NoBackends)
+        ));
     }
 
     #[test]
@@ -1087,8 +1197,7 @@ mod tests {
                 assert!(!matches_reference_bits);
             }
             ScalarF64BackendStatus::Unavailable => {
-                // Cerune QBE currently targets Linux x86-64 and also requires
-                // the external QBE toolchain, so unavailable is valid here.
+                // External QBE and a linker are optional on supported hosts.
             }
             ScalarF64BackendStatus::Failed { error } => {
                 panic!("Cerune QBE observation failed: {error}");

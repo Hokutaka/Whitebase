@@ -43,18 +43,35 @@ fn reports_all_standard_backends() {
     let whitebase = Whitebase::new();
 
     let expected = if cfg!(target_arch = "wasm32") {
-        7
+        11
     } else if cfg!(all(
         target_arch = "x86_64",
         target_os = "windows",
         target_env = "msvc"
     )) {
-        17
+        21
     } else {
-        13
+        17
     };
 
-    assert_eq!(whitebase.backends().len(), expected);
+    let backends = whitebase.backends();
+    let kinds: std::collections::HashSet<_> = backends.iter().map(|info| info.kind).collect();
+    assert_eq!(backends.len(), expected);
+    assert_eq!(kinds.len(), expected, "duplicate backend registration");
+    use whitebase_core::BackendKind::*;
+    for kind in [
+        CeruneHir,
+        CeruneMir,
+        CeruneSsa,
+        CeruneSsaConstFoldV1,
+        CeruneVm,
+    ] {
+        let info = whitebase.backend_info(kind).unwrap();
+        assert!(
+            info.available && info.capabilities.supports(OperationKind::AddScalarF64),
+            "{kind:?}"
+        );
+    }
 }
 
 #[test]

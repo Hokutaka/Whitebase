@@ -14,11 +14,7 @@ use cerune_lang::compile_to_c;
 use libloading::Library;
 use tempfile::TempDir;
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 const ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64\0";
 

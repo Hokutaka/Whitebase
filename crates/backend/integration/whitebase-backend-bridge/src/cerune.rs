@@ -2,7 +2,7 @@ use whitebase_backend_contract::{
     BackendCapabilities, BackendKind, ComputeBackend, ComputeError, OperationKind,
 };
 
-use whitebase_cerune_vm_adapter::{CeruneVmAdapter, CeruneVmAdapterError};
+use whitebase_cerune_vm_adapter::{CeruneFunctionAdapter, CeruneVmAdapterError, IrRoute};
 
 #[cfg(not(target_arch = "wasm32"))]
 use whitebase_cerune_c_adapter::{CeruneCAdapter, CeruneCAdapterError};
@@ -24,25 +24,40 @@ use whitebase_cerune_native_adapter::{CeruneNativeAdapter, CeruneNativeAdapterEr
 
 use crate::backend_failure;
 
-/// Cerune VMによる計算バックエンドです。
+/// 準備済みの関数をホストから直接呼ぶ経路です。
 #[derive(Debug, Clone)]
-pub struct CeruneVmBackend {
-    adapter: Result<CeruneVmAdapter, CeruneVmAdapterError>,
+pub struct CeruneFunctionBackend {
+    kind: BackendKind,
+    adapter: Result<CeruneFunctionAdapter, CeruneVmAdapterError>,
 }
 
-impl CeruneVmBackend {
-    /// Cerune VMの実行対象を準備します。
-    ///
-    /// コンパイルと関数解決はここで完了し、演算呼び出し中には行いません。
+pub type CeruneVmBackend = CeruneFunctionBackend;
+
+impl CeruneFunctionBackend {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            adapter: CeruneVmAdapter::new(),
+            kind: BackendKind::CeruneVm,
+            adapter: CeruneFunctionAdapter::new(),
         }
+    }
+    #[must_use]
+    pub fn ir_backends() -> [Self; 4] {
+        use BackendKind::*;
+        [
+            (CeruneHir, IrRoute::Hir),
+            (CeruneMir, IrRoute::Mir),
+            (CeruneSsa, IrRoute::Ssa),
+            (CeruneSsaConstFoldV1, IrRoute::SsaConstFoldV1),
+        ]
+        .map(|(kind, route)| Self {
+            kind,
+            adapter: CeruneFunctionAdapter::from_ir(route),
+        })
     }
 }
 
-impl Default for CeruneVmBackend {
+impl Default for CeruneFunctionBackend {
     fn default() -> Self {
         Self::new()
     }
@@ -408,9 +423,9 @@ impl ComputeBackend for CeruneAsmBackend {
     }
 }
 
-impl ComputeBackend for CeruneVmBackend {
+impl ComputeBackend for CeruneFunctionBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::CeruneVm
+        self.kind
     }
 
     fn capabilities(&self) -> BackendCapabilities {

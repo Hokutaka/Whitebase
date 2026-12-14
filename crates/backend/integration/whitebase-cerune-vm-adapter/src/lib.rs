@@ -1,4 +1,4 @@
-//! Cerune VMをWhitebaseの計算経路から利用するためのアダプターです。
+//! Cerune の関数を準備して HIR・MIR・SSA・VM から繰り返し呼びます。
 
 #![forbid(unsafe_code)]
 
@@ -6,29 +6,28 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
+pub use cerune_lang::embedding::IrRoute;
 use cerune_lang::{
-    compile_to_bytecode,
-    embedding::{HostValue, ResolvedFunction, invoke_function, resolve_function},
+    compile_to_bytecode, compile_to_ir,
+    embedding::{
+        HostValue, ResolvedFunction, invoke_function, resolve_function, resolve_ir_function,
+    },
 };
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 const ADD_SCALAR_F64_FUNCTION: &str = "add";
 
-/// Cerune VM経路の準備または実行中に発生したエラーです。
+/// Cerune の関数の準備または実行中に発生したエラーです。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CeruneVmAdapterError {
-    /// Ceruneソースからbytecodeを生成できませんでした。
+    /// Cerune ソースのコンパイルに失敗しました。
     Compilation { message: String },
 
-    /// 生成済みbytecodeから対象関数を解決できませんでした。
+    /// 関数名の検索または実行器の準備に失敗しました。
     FunctionResolution { message: String },
 
-    /// Cerune VMで関数を実行できませんでした。
+    /// 関数の実行に失敗しました。
     Invocation { message: String },
 
     /// `f64`を返すべき関数が値を返しませんでした。
@@ -62,16 +61,33 @@ impl fmt::Display for CeruneVmAdapterError {
 
 impl Error for CeruneVmAdapterError {}
 
-/// `AddScalarF64`用に準備済みのCerune VM実行対象です。
+/// `AddScalarF64` 用に準備した関数です。
 ///
 /// 生成と関数解決は構築時に完了するため、`add_scalar_f64`の呼び出しでは
 /// 同じ`ResolvedFunction`を繰り返し利用します。
 #[derive(Debug, Clone)]
-pub struct CeruneVmAdapter {
+pub struct CeruneFunctionAdapter {
     add_scalar_f64: ResolvedFunction,
 }
 
-impl CeruneVmAdapter {
+/// 以前から VM を利用しているホスト用の名前です。
+pub type CeruneVmAdapter = CeruneFunctionAdapter;
+
+impl CeruneFunctionAdapter {
+    /// 指定した実行器で加算を実行する準備を整えます。
+    pub fn from_ir(route: IrRoute) -> Result<Self, CeruneVmAdapterError> {
+        let hir = compile_to_ir(ADD_SCALAR_F64_SOURCE).map_err(|error| {
+            CeruneVmAdapterError::Compilation {
+                message: error.message().to_owned(),
+            }
+        })?;
+        let add_scalar_f64 = resolve_ir_function(Arc::new(hir), ADD_SCALAR_F64_FUNCTION, route)
+            .map_err(|error| CeruneVmAdapterError::FunctionResolution {
+                message: format!("{error:?}"),
+            })?;
+        Ok(Self { add_scalar_f64 })
+    }
+
     /// Ceruneソースをbytecodeへ変換し、実行対象関数を解決します。
     ///
     /// # Errors
@@ -93,13 +109,13 @@ impl CeruneVmAdapter {
         Ok(Self { add_scalar_f64 })
     }
 
-    /// Cerune VMで2つの`f64`スカラー値を加算します。
+    /// 準備した関数で 2 個の `f64` 値を加算します。
     ///
     /// 構築時に解決済みの関数を利用し、この呼び出しでは再コンパイルしません。
     ///
     /// # Errors
     ///
-    /// VM実行に失敗した場合、または期待した`f64`戻り値を取得できない場合は
+    /// 関数の実行に失敗した場合、または期待した`f64`戻り値を取得できない場合は
     /// [`CeruneVmAdapterError`]を返します。
     pub fn add_scalar_f64(&self, lhs: f64, rhs: f64) -> Result<f64, CeruneVmAdapterError> {
         let execution = invoke_function(

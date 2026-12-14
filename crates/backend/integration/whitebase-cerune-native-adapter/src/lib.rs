@@ -4,11 +4,7 @@ use std::{error::Error, fmt};
 
 use cerune_lang::{codegen::x86_64::Target, compile_to_native_object};
 
-const ADD_SCALAR_F64_SOURCE: &str = r#"
-fn add(lhs: f64, rhs: f64) -> f64 {
-    return lhs + rhs;
-}
-"#;
+const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 /// Cerune Native Object artifactの生成先です。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

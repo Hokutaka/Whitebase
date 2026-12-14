@@ -1,413 +1,76 @@
-# Cerune Integration
+# Cerune の同じ関数を 11 通りで比較する
 
-## 目的
+[English](Cerune-Integration.en.md) · [入力](../../crates/backend/integration/add_scalar_f64.ceru) · [実行例](../../crates/compute/whitebase-runner/examples/cerune_routes.rs)
 
-Ceruneが持つVM実行経路と複数のBackend Artifact生成経路を、Whitebaseの独立したBackendとして接続し、同一のCerune処理を異なる実行経路で測定・比較できるようにします。
-
-Ceruneとの統合はL3 Backend Integrationの責務として扱います。
-
-Whitebase CoreへCerune固有の処理や外部toolchain依存を追加しません。
-
----
-
-## 責務境界
-
-CeruneとWhitebaseの責務を次のように分けます。
+`add(lhs: f64, rhs: f64)` の計算結果が、どの経路で呼んでも同じになるか確認します。実行器が 4 種類、定数畳み込みを有効にした SSA が 1 通り、生成したコードを呼ぶ方法が 6 通りです。
 
 ```text
-Cerune
-├── Language / Frontend
-├── Cerune IR
-├── Bytecode / VM
-└── Emitters
-     ├── C
-     ├── LLVM
-     ├── QBE
-     ├── WAT
-     ├── Assembly
-     └── Native Object
-
-             ↓
-
-Whitebase Backend Integration
-├── VM integration
-├── external toolchain integration
-├── execution preparation
-└── ComputeBackend adaptation
-
-             ↓
-
-Whitebase Core
-             ↓
-Whitebase Runner
-             ↓
-Measure / Compare / Observe
+add_scalar_f64.ceru
+  └─ Cerune HIR
+       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1
+       ├─ bytecode → VM
+       ├─ C / LLVM / QBE / ASM / Native Object → shared library
+       └─ WAT library → wasmi
+                 ↓
+        ComputeBackend::add_scalar_f64(lhs, rhs)
+                 ↓
+        Runner → compare_add_scalar_f64 / measure_add_scalar_f64
 ```
 
-Ceruneは言語の意味、VM実行、Artifact生成までを担当します。
+## 実行する
 
-Whitebaseは、Ceruneから受け取ったVMまたはArtifactをWhitebase Backendとして成立させる処理を担当します。
+[開発環境](../../CONTRIBUTING.md)の準備後、Windows x64 では MSVC と Clang・LLD、Linux x64 では C/C++ コンパイラ、Clang と objcopy を用意します。Linux では先に `bash scripts/linux-native.sh release` を実行します。Windows でチェックアウトしたファイルを WSL で使う場合も、このスクリプトの改行は LF に揃えます。
 
----
+QBE 1.3 が PATH にない場合は、`WHITEBASE_QBE` に実行ファイルのパスを指定します。Windows は `amd64_win`、Linux は `amd64_sysv` を使います。複数の Clang がある場合は LLVM 用の `WHITEBASE_LLVM_CLANG` に、生成した LLVM IR を読める版を指定できます。
 
-## 2つの統合経路
-
-Cerune統合は、性質の異なる2経路に分けます。
-
-### Route 1: VM
-
-CeruneをRustライブラリとして利用し、生成済みbytecodeをCerune VMで直接実行します。
-
-```text
-Cerune Source
-      ↓
-Cerune
-      ↓
-BytecodeProgram
-      ↓
-Cerune VM Host-call API
-      ↓
-whitebase-cerune-vm-adapter
-      ↓
-ComputeBackend
+```sh
+cargo run --locked --release -p whitebase-runner --example cerune_routes
 ```
 
-この経路では外部compilerやruntimeを必要としません。
-
-Cerune側に必要なのは、生成済みbytecodeの関数をホストから呼び出すための最小限のVM APIです。
-
----
-
-### Route 2: Artifact
-
-CeruneのEmitterから成果物を受け取り、Whitebase側で対応するtoolchainまたはruntimeを利用して実行可能な形へ変換します。
-
-```text
-Cerune Source
-      ↓
-Cerune Emitter
-      ↓
-Backend Artifact
-      ↓
-Whitebase Adapter
-      ↓
-External Toolchain / Runtime
-      ↓
-Executable / Callable Target
-      ↓
-ComputeBackend
-```
-
-外部toolchainの探索、availability判定、build、link、loadなどはWhitebase側の責務です。
-
----
-
-## Adapterの分離
-
-Ceruneの各実行経路は独立したadapter crateとして扱います。
-
-想定する構成:
-
-```text
-crates/backend/integration/
-├── whitebase-backend-bridge
-├── whitebase-cpp-adapter
-├── whitebase-asm-adapter
-├── whitebase-windows-gnu-adapter
-│
-├── whitebase-cerune-vm-adapter
-├── whitebase-cerune-c-adapter
-├── whitebase-cerune-llvm-adapter
-├── whitebase-cerune-qbe-adapter
-├── whitebase-cerune-wat-adapter
-├── whitebase-cerune-asm-adapter
-└── whitebase-cerune-native-adapter
-```
-
-最初からすべてを作る必要はありません。
-
-各経路を実装するときに、その経路専用のcrateを追加します。
-
----
-
-## 依存関係
-
-各adapterは、その経路を成立させるために必要な依存だけを持ちます。
-
-```text
-whitebase-cerune-vm-adapter
-└── cerune-lang
-
-
-whitebase-cerune-c-adapter
-├── cerune-lang
-└── C toolchain integration
-
-
-whitebase-cerune-qbe-adapter
-├── cerune-lang
-├── QBE integration
-└── assembler / linker integration
-```
-
-ある経路の外部依存を、別のCerune Backendの必須依存にはしません。
-
-たとえばQBEが利用できない環境でも、Cerune VM Backendのavailabilityには影響させません。
-
----
-
-## Coreとの境界
-
-`whitebase-core`はCeruneや外部toolchainへ直接依存しません。
-
-既存の依存方向を維持します。
-
-```text
-whitebase-core
-      │
-      ├── whitebase-backend-contract
-      │
-      └── whitebase-backend-bridge
-                         │
-                         ├── existing adapters
-                         │
-                         ├── whitebase-cerune-vm-adapter
-                         ├── whitebase-cerune-c-adapter
-                         ├── whitebase-cerune-llvm-adapter
-                         ├── whitebase-cerune-qbe-adapter
-                         ├── whitebase-cerune-wat-adapter
-                         ├── whitebase-cerune-asm-adapter
-                         └── whitebase-cerune-native-adapter
-```
-
-`whitebase-core`から見ると、Cerune Backendも既存Backendと同じ`ComputeBackend`です。
-
-Cerune固有のコンパイル、Artifact、toolchain、VM値などをCoreへ漏らしません。
-
----
-
-## Backend Bridge
-
-`whitebase-backend-bridge`は、利用可能なCerune adapterを既存Backendと同じ形でCoreへ公開します。
-
-Bridgeは各Cerune実行方式そのものを実装しません。
-
-実行方式固有の処理は各adapterに置き、Bridgeは統合のみを担当します。
-
----
-
-## Availability
-
-「Ceruneが成果物を生成できること」と「現在のWhitebase環境で成果物を実行できること」を分けます。
-
-たとえば:
-
-```text
-Cerune VM
-  Cerune support: yes
-  External dependency: none
-  Available: yes
-
-Cerune C
-  Cerune support: yes
-  C compiler: clang
-  Available: yes
-
-Cerune QBE
-  Cerune support: yes
-  qbe: missing
-  Available: no
-```
-
-外部toolchainが存在しない場合、暗黙に別の経路へfallbackしません。
-
-そのBackendのみをUnavailableとして扱います。
-
----
-
-## PreparationとMeasurement
-
-コンパイルや外部toolchain起動を通常の演算時間へ混ぜません。
-
-VM経路:
-
-```text
-Preparation
-
-source
-  ↓
-compile to bytecode
-  ↓
-resolve function
-
-
-Measurement
-
-arguments
-  ↓
-VM invocation
-  ↓
-result
-```
-
-Artifact経路:
-
-```text
-Preparation
-
-source
-  ↓
-emit artifact
-  ↓
-external build / link / load
-  ↓
-callable target
-
-
-Measurement
-
-arguments
-  ↓
-target invocation
-  ↓
-result
-```
-
-Whitebase Runnerが`ComputeBackend`呼び出しを計測する場合、adapterは可能な限りその呼び出し以前にPreparationを完了させます。
-
-コンパイル時間やlink時間そのものを観測する場合は、演算benchmarkとは別の測定対象として扱います。
-
----
-
-## Artifact Adapterの実行形式
-
-Emitter Artifactを既存`ComputeBackend`へ接続する具体的な方法は、各経路を実装するときに決定します。
-
-候補には次があります。
-
-```text
-Artifact
-   ↓
-Whitebase-generated harness
-   ↓
-build
-   ↓
-callable function
-```
-
-または、
-
-```text
-Artifact
-   ↓
-build
-   ↓
-process
-   ↓
-input / output
-```
-
-があります。
-
-既存`ComputeBackend`のOperationを公平に比較する場合は、実際の演算呼び出しだけを測定できるcallable形式を優先します。
-
-ただし、まだ実装していない経路について共通ABIや共通loaderを先に仮定しません。
-
-複数adapterで同じ処理が実際に必要になった時点で共通化します。
-
----
-
-## Cerune側へ持ち込まない責務
-
-Whitebase統合のためだけに、Ceruneへ以下を追加しません。
-
-* Whitebase専用Backend API
-* clang / gcc管理
-* LLVM toolchain管理
-* QBE管理
-* Wasm Runtime管理
-* assembler / linker管理
-* WhitebaseのCapability判定
-* Whitebaseのmeasurement処理
-* Whitebase用の新しい言語構文
-
-Cerune側への変更は、Cerune単体でも自然な機能である場合に限ります。
-
-VM Host-call APIは、Cerune VMを一般のホストアプリケーションへ埋め込む機能としてCerune側に置きます。
-
----
-
-## 最初の対象
-
-最初はCerune VM経路だけを実装します。
-
-```text
-Cerune
-      ↓
-Bytecode
-      ↓
-Cerune VM
-      ↓
-whitebase-cerune-vm-adapter
-      ↓
-whitebase-backend-bridge
-      ↓
-whitebase-core
-      ↓
-whitebase-runner
-```
-
-最初のOperationは、動的配列ABIを必要としない`AddScalarF64`を候補とします。
-
-この経路が成立してからArtifact経路を一つずつ追加します。
-
-想定順は固定しませんが、各追加では以下を確認します。
-
-* 対応target
-* 必要toolchain
-* availability
-* Preparation
-* execution boundary
-* measurement boundary
-* error mapping
-* platform差
-
----
-
-## 非目標
-
-この設計では次を行いません。
-
-* CeruneをWhitebase repositoryへ取り込む
-* CeruneにWhitebaseの外部toolchain依存を持たせる
-* `whitebase-core`からCeruneへ直接依存する
-* すべてのCerune経路を一つのadapter crateへまとめる
-* すべての外部toolchainをWhitebase利用時の必須依存にする
-* 未実装の経路まで先に共通抽象化する
-* unavailableな経路を黙って別Backendへfallbackする
-
----
-
-## 将来
-
-同じCeruneソースについて、最終的には次のような実行経路を独立したBackendとして比較できる構成を目指します。
-
-```text
-Cerune Source
-   │
-   ├── Cerune VM
-   ├── C
-   ├── LLVM
-   ├── QBE
-   ├── WAT
-   ├── Assembly
-   └── Native Object
-           │
-           ▼
-       Whitebase
-           │
-           ▼
-   Measure / Compare / Observe
-```
-
-Whitebaseは、Ceruneの言語実装を変更する場所ではなく、Ceruneが提供する複数の実行表現を同じ観測基盤へ接続する場所として扱います。
+各経路で 4 組の入力を試し、VM と同じ結果が得られるか 64 ビットすべてを比較します。VM は Rust の加算とも照合します。
+
+| 入力 | 期待するビット列 | 確認する点 |
+| --- | --- | --- |
+| `0.1 + 0.2` | `3fd3333333333334` | 丸めた入力の加算。十進数の 0.3 を直接丸めた値より 1 ULP 大きい |
+| `-0.0 + -0.0` | `8000000000000000` | ゼロの符号 |
+| `1.0 + -1.0` | `0000000000000000` | 打ち消し合う値 |
+| `f64::from_bits(1) + 0.0` | `0000000000000001` | 最小の正の非正規化数 |
+
+## 関数を準備する
+
+[Cargo.toml](../../Cargo.toml) で Cerune のコミットを一つ指定し、全アダプターで使います。[Backend Bridge](../../crates/backend/integration/whitebase-backend-bridge/src/cerune.rs) が対応する演算と実行可否を Core に知らせます。
+
+| 呼び方 | 時計を始める前に行う処理 |
+| --- | --- |
+| HIR・MIR・SSA・VM | `whitebase-cerune-vm-adapter` で `resolve_ir_function` または `resolve_function` を使い、実行する関数を保持する。最適化は選択した経路にだけ適用する |
+| C・LLVM・QBE・ASM | 呼出し用の名前で関数を公開し、共有ライブラリをビルドしてロードする |
+| Native Object | Windows では COFF、Linux では ELF の関数シンボルをホストから呼べる名前にしてリンクする |
+| WAT | 同じ関数に `pub` を付けて `emit_library` で `add` だけを公開し、wasmi で引数と戻り値の型を確認する |
+
+## Runner から使う
+
+- `compare_add_scalar_f64` に参照経路と比較したい経路の一覧を渡します。結果・一致の有無、準備できない経路（Unavailable）、実行失敗（Failed）を各行に記録します。同じ対象を複数指定したときは最初の位置に一度だけ載せます。
+- `measure_add_scalar_f64` は選んだ経路、`run_add_scalar_f64_benchmark` は加算に対応する全経路を測ります。`observe_add_scalar_f64` は文字列で渡した十進数の和を基準にして、丸めの差を調べます。
+- 実行例は 1 経路でも不足・不一致・失敗・計測不能があれば終了コード 1 を返します。利用できた経路の結果はそのまま読めます。
+
+## 1 呼出しあたりの平均時間
+
+Ryzen 9 5950X、[Cerune 868ee4ec](https://github.com/Cerune-Lang/Cerune/commit/868ee4ec41db1327cff63a7174f711fc68ad5cdd)、Release ビルドで各 1 セットの実測例です。Windows x64 は Rust 1.98.0、Linux x64 は WSL Ubuntu、Rust 1.97.1、LLVM 用 Clang 18 を使いました。
+
+| 経路 | Windows ns | Linux ns |
+| --- | ---: | ---: |
+| HIR | 887.03 | 711.91 |
+| MIR | 602.70 | 404.05 |
+| SSA | 633.77 | 448.17 |
+| SSA + `ssa-const-fold-v1` | 634.54 | 451.60 |
+| VM | 456.82 | 287.81 |
+| C | 18.15 | 16.99 |
+| LLVM | 22.05 | 21.83 |
+| QBE | 27.77 | 24.51 |
+| WAT | 112.39 | 105.01 |
+| ASM | 33.24 | 31.08 |
+| Native Object | 36.78 | 33.45 |
+
+1 万回を 1 組とし、3 組の準備運転後に 10 組を計測します。各組の最後の値を計測後に照合します。1 回あたりの最小値は切り捨て、最大値は切り上げ、平均は合計時間を 10 万で割ります。1 組でも 0 ns なら `TooFastToMeasure` です。
+
+経路の選択、引数の受渡し、戻り値の取得を含む時間です。WAT はストアのロックも含みます。この例の両項は引数なので SSA の定数畳み込みの効果を示す用途には向きません。Cerune 内でループの所要時間を測る場合は [std:time の例](https://github.com/Cerune-Lang/Cerune/blob/868ee4ec41db1327cff63a7174f711fc68ad5cdd/experiments/timing/README.md) を参照してください。

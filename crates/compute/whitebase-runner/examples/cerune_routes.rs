@@ -1,0 +1,84 @@
+//! Check each Cerune addition before reporting its prepared host-call timing.
+use std::error::Error;
+use whitebase_core::BackendKind::{self, *};
+use whitebase_runner::{
+    BackendRunStatus, Runner, RunnerConfig, ScalarF64BackendStatus, TimingMeasurement,
+};
+
+const ROUTES: &[BackendKind] = &[
+    CeruneHir,
+    CeruneMir,
+    CeruneSsa,
+    CeruneSsaConstFoldV1,
+    CeruneVm,
+    CeruneC,
+    CeruneLlvm,
+    CeruneQbe,
+    CeruneWat,
+    CeruneAsm,
+    CeruneNative,
+];
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let runner = Runner::new();
+    let reference = CeruneVm;
+    let mut failed = false;
+    for (a, b) in [
+        (0.1, 0.2),
+        (-0.0, -0.0),
+        (1.0, -1.0),
+        (f64::from_bits(1), 0.0),
+    ] {
+        let (expected, observations) = runner.compare_add_scalar_f64(a, b, reference, ROUTES)?;
+        println!(
+            "{a:?} + {b:?} = 0x{:016x} ({})",
+            expected.result.bits,
+            reference.display_name()
+        );
+        if expected.result.bits != (a + b).to_bits() {
+            eprintln!("Rust and VM results differ");
+            failed = true;
+        }
+        for check in observations {
+            if !matches!(
+                check.status,
+                ScalarF64BackendStatus::Completed {
+                    matches_reference_bits: true,
+                    ..
+                }
+            ) {
+                eprintln!("{}: {:?}", check.backend.display_name(), check.status);
+                failed = true;
+            }
+        }
+    }
+    let config = RunnerConfig {
+        reference_backend: reference,
+        absolute_tolerance_f64: 0.0,
+        ..RunnerConfig::default()
+    };
+    let rows = runner.measure_add_scalar_f64(0.1, 0.2, ROUTES, &config)?;
+    println!("route\tcalls\tmin ns\tmean ns\tmax ns");
+    for kind in ROUTES {
+        let label = kind.display_name();
+        match rows.iter().find(|r| r.backend == *kind).map(|r| &r.status) {
+            Some(BackendRunStatus::Completed {
+                timing: TimingMeasurement::Measured(t),
+                comparison,
+            }) if comparison.matches_reference => {
+                println!(
+                    "{label}\t{}\t{}\t{:.2}\t{}",
+                    t.iterations, t.minimum_nanoseconds, t.mean_nanoseconds, t.maximum_nanoseconds
+                );
+            }
+            status => {
+                eprintln!("{label}: {status:?}");
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        return Err("incomplete comparison".into());
+    }
+    Ok(())
+}

@@ -14,7 +14,7 @@ Examples include:
 
 - Scalar and SIMD
 - Rust / C++ / Assembly
-- Cerune VM
+- Cerune HIR, MIR, SSA, VM and generated code
 - C ABI and FFI
 - Debug / Release builds
 - Tauri IPC
@@ -26,61 +26,19 @@ Examples include:
 
 Whitebase favors making execution paths visible and comparable rather than flattening every implementation behind one opaque abstraction.
 
-## Boundary with Cerune
+## Calling a Cerune function
 
-### What is available today
-
-Whitebase connects Rust, C++, and Assembly compute backends to a common compute API, and it now also integrates Cerune VM as a backend.
-
-The current Cerune path compiles Cerune source to bytecode, resolves the target function, and invokes `AddScalarF64` through Cerune VM.
+The [addition example and measurements](Layer/Cerune-Integration.en.md) compare all 64 result bits and report the time for each route on the same inputs.
 
 ```text
-Cerune Source
+Cerune translates the program
     ↓
-compile to bytecode
+Adapters prepare functions or shared libraries
     ↓
-resolve function
+Core dispatches to the requested backend
     ↓
-Cerune VM
-    ↓
-whitebase-cerune-vm-adapter
-    ↓
-whitebase-backend-bridge
-    ↓
-Whitebase Core
-    ↓
-Whitebase Runner
+Runner reports results and timing
 ```
-
-[`ComputeBackend`](../crates/backend/whitebase-backend-contract/src/backend.rs) defines the common contract implemented by Whitebase compute backends.
-
-[`BackendCapabilities`](../crates/backend/whitebase-backend-contract/src/capabilities.rs) describes which operations a backend provides and its approximate array processing width. Capability support and runtime availability are treated separately.
-
-[`Runner`](../crates/compute/whitebase-runner/src/runner.rs) builds timing, comparison, and observation behavior on top of Core operations.
-
-[`F64Value`](../crates/compute/whitebase-runner/src/report.rs) stores an `f64` value together with its IEEE 754 bit representation.
-
-From Core's point of view, Cerune VM is a normal `ComputeBackend`. Cerune-specific bytecode, VM values, and function handles are not exposed through the Core API.
-
-### Responsibilities
-
-Cerune and Whitebase keep their responsibilities separate.
-
-| Owner | Responsibility |
-| --- | --- |
-| Cerune | Syntax, types, operation semantics, diagnostics, Cerune IR, bytecode / VM, and emitters |
-| Whitebase Backend Integration | Preparation and adaptation required to expose Cerune VM or emitted artifacts as Whitebase backends |
-| Whitebase Core | Backend registration, capability checks, availability checks, and dispatch |
-| Whitebase Runner | Timing, comparison, observation, and aggregation of per-backend execution states |
-| Execution environment | Execution permission, external toolchains, isolation, and resource limits where required |
-
-The Cerune VM route is implemented today.
-
-Artifact routes for C, LLVM, QBE, WAT, Assembly, Native Object, and other Cerune outputs are future extensions and are kept separate from the VM route.
-
-Discovery, invocation, and availability checks for external compilers, assemblers, linkers, or Wasm runtimes are not Cerune responsibilities. They also do not belong directly in `whitebase-core`.
-
-See [Cerune Integration](Layer/Cerune-Integration.md) for the detailed integration boundary.
 
 ### Support status and comparison results
 
@@ -100,42 +58,11 @@ Scalar `f64` observation follows the same model. One backend being unavailable o
 
 `matchesReferenceBits` is a different metric. It tells whether one backend's result bits match the `f64` value produced by adding the input decimal strings exactly and then rounding that exact decimal result to `f64`.
 
-For example, with `0.1 + 0.2`, Whitebase can observe a case where:
+For instance, all routes can agree on the same bits for `0.1 + 0.2` while returning one ULP above the value obtained by rounding decimal 0.3 directly to `f64`.
 
-- every completed backend returns the same binary `f64` result; while
-- that result differs by one bit from the exact-decimal reference rounded to `f64`.
+### Timing and execution permission
 
-Future artifact routes will likewise distinguish "can emit", "can build", "can load", "can execute", and "produced a matching result" instead of collapsing them into one status.
-
-### Recording and execution permission
-
-For the Cerune VM route, compilation and function resolution are completed before the operation invocation.
-
-```text
-Preparation
-
-source
-  ↓
-compile to bytecode
-  ↓
-resolve function
-
-Measurement / Observation
-
-arguments
-  ↓
-VM invocation
-  ↓
-result
-```
-
-This keeps Cerune compilation time out of the normal backend operation timing.
-
-Future artifact routes should follow the same principle where practical: build, link, and load belong to preparation, while the callable operation is measured separately.
-
-If compilation or linking time becomes an experiment of its own, it should be measured as a separate subject rather than mixed with normal operation benchmarks.
-
-Adding external-toolchain routes does not mean giving observations or generated artifacts command-execution authority. Whitebase also avoids adding unnecessary external-command execution to public HTTP, Tauri, or browser-facing interfaces.
+Whitebase resolves functions, compiles, links and loads before starting the clock. The timed call includes passing arguments, running the function and receiving the result. The host chooses external tools and manages permission to run them.
 
 ## How to run Whitebase
 
@@ -192,7 +119,7 @@ Runner / Whitebase Core
 Backend
 ```
 
-In native environments, Rust, C++, Assembly, Cerune VM, and other registered backends are used according to platform support and runtime availability.
+In native environments, Rust, C++, Assembly, Cerune, and other registered backends are used according to platform support and runtime availability.
 
 ### GitHub Pages
 
@@ -309,7 +236,7 @@ The main layers are:
 | --- | --- | --- |
 | L1 Backend Contract | Common backend contract | `whitebase-backend-contract` |
 | L2 Backend Implementation | Compute implementation | Rust / C++ / Assembly |
-| L3 Backend Integration | Adapters and backend integration | C++ / Assembly / Windows GNU / Cerune VM adapters, `whitebase-backend-bridge` |
+| L3 Backend Integration | Adapters and backend integration | C++ / Assembly / Windows GNU / Cerune adapters, `whitebase-backend-bridge` |
 | L4 Core | Pure Compute | `whitebase-core` |
 | L5 Runner | Applied Compute | `whitebase-runner` |
 | L6 Interface | Application Boundary / Interface Adapter | `whitebase-interface`, HTTP, Tauri, WASM |

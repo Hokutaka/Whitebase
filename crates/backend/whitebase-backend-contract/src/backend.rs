@@ -9,6 +9,12 @@ pub enum BackendKind {
     /// RustによるSIMD実装。
     RustSimd,
 
+    /// Cerune runs its typed functions directly.
+    CeruneHir,
+    CeruneMir,
+    CeruneSsa,
+    CeruneSsaConstFoldV1,
+
     /// Cerune VMによる実装。
     CeruneVm,
 
@@ -62,6 +68,10 @@ impl BackendKind {
         match self {
             Self::RustScalar => "Rust Scalar",
             Self::RustSimd => "Rust SIMD",
+            Self::CeruneHir => "Cerune HIR",
+            Self::CeruneMir => "Cerune MIR",
+            Self::CeruneSsa => "Cerune SSA",
+            Self::CeruneSsaConstFoldV1 => "Cerune SSA (ssa-const-fold-v1)",
             Self::CeruneVm => "Cerune VM",
             Self::CeruneC => "Cerune C",
             Self::CeruneLlvm => "Cerune LLVM",
