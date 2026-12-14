@@ -2,7 +2,10 @@
 
 use std::{error::Error, fmt};
 
-use cerune_lang::{codegen::x86_64::Target, compile_to_native_object};
+use cerune_lang::codegen::x86_64::{self, Target};
+#[path = "../../native_input.rs"]
+mod native_input;
+pub use native_input::NativeInput;
 
 const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
@@ -99,7 +102,15 @@ impl Error for CeruneNativeAdapterError {}
 pub fn emit_add_scalar_f64_object(
     target: CeruneNativeTarget,
 ) -> Result<Vec<u8>, CeruneNativeAdapterError> {
-    compile_to_native_object(ADD_SCALAR_F64_SOURCE, target.cerune_target(), false)
+    emit_add_scalar_f64_object_from(target, NativeInput::Mir)
+}
+pub fn emit_add_scalar_f64_object_from(
+    target: CeruneNativeTarget,
+    input: NativeInput,
+) -> Result<Vec<u8>, CeruneNativeAdapterError> {
+    input
+        .lower(ADD_SCALAR_F64_SOURCE)
+        .and_then(|mir| x86_64::emit_object_from_mir(&mir, target.cerune_target(), false))
         .map_err(|error| CeruneNativeAdapterError::Compilation(error.message().to_owned()))
 }
 
@@ -125,13 +136,16 @@ impl fmt::Debug for CeruneNativeAdapter {
 
 impl CeruneNativeAdapter {
     pub fn new() -> Result<Self, CeruneNativeAdapterError> {
+        Self::with_input(NativeInput::Mir)
+    }
+    pub fn with_input(input: NativeInput) -> Result<Self, CeruneNativeAdapterError> {
         #[cfg(any(
             all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
             all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
         ))]
         {
             Ok(Self {
-                native: native::prepare_native()?,
+                native: native::prepare_native(input)?,
             })
         }
 
@@ -140,6 +154,7 @@ impl CeruneNativeAdapter {
             all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
         )))]
         {
+            let _ = input;
             Err(CeruneNativeAdapterError::UnsupportedHost)
         }
     }
@@ -170,7 +185,9 @@ impl CeruneNativeAdapter {
     all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
 ))]
 mod native {
-    use super::{CeruneNativeAdapterError, CeruneNativeTarget, emit_add_scalar_f64_object};
+    use super::{
+        CeruneNativeAdapterError, CeruneNativeTarget, NativeInput, emit_add_scalar_f64_object_from,
+    };
 
     use std::{
         env, fs,
@@ -204,8 +221,10 @@ mod native {
         }
     }
 
-    pub(super) fn prepare_native() -> Result<NativeState, CeruneNativeAdapterError> {
-        let object = emit_add_scalar_f64_object(host_target())?;
+    pub(super) fn prepare_native(
+        input: NativeInput,
+    ) -> Result<NativeState, CeruneNativeAdapterError> {
+        let object = emit_add_scalar_f64_object_from(host_target(), input)?;
 
         let workspace =
             tempfile::tempdir().map_err(|error| CeruneNativeAdapterError::Io(error.to_string()))?;

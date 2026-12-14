@@ -32,9 +32,13 @@ pub enum BackendKind {
 
     /// Cerune ASM artifactによる実装。
     CeruneAsm,
+    CeruneAsmSsa,
+    CeruneAsmSsaConstFoldV1,
 
     /// Cerune Native Object artifactによる実装。
     CeruneNative,
+    CeruneNativeSsa,
+    CeruneNativeSsaConstFoldV1,
 
     /// C++によるScalar実装。
     CppScalar,
@@ -78,7 +82,11 @@ impl BackendKind {
             Self::CeruneQbe => "Cerune QBE",
             Self::CeruneWat => "Cerune WAT",
             Self::CeruneAsm => "Cerune ASM",
+            Self::CeruneAsmSsa => "Cerune ASM (SSA)",
+            Self::CeruneAsmSsaConstFoldV1 => "Cerune ASM (SSA, ssa-const-fold-v1)",
             Self::CeruneNative => "Cerune Native Object",
+            Self::CeruneNativeSsa => "Cerune Native Object (SSA)",
+            Self::CeruneNativeSsaConstFoldV1 => "Cerune Native Object (SSA, ssa-const-fold-v1)",
             Self::CppScalar => "C++ Scalar",
             Self::CppAvx => "C++ AVX",
             Self::AssemblyScalar => "Assembly Scalar",

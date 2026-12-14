@@ -16,7 +16,11 @@ const ROUTES: &[BackendKind] = &[
     CeruneQbe,
     CeruneWat,
     CeruneAsm,
+    CeruneAsmSsa,
+    CeruneAsmSsaConstFoldV1,
     CeruneNative,
+    CeruneNativeSsa,
+    CeruneNativeSsaConstFoldV1,
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

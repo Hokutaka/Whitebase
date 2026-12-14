@@ -49,9 +49,9 @@ fn reports_all_standard_backends() {
         target_os = "windows",
         target_env = "msvc"
     )) {
-        21
+        25
     } else {
-        17
+        21
     };
 
     let backends = whitebase.backends();
@@ -59,6 +59,27 @@ fn reports_all_standard_backends() {
     assert_eq!(backends.len(), expected);
     assert_eq!(kinds.len(), expected, "duplicate backend registration");
     use whitebase_core::BackendKind::*;
+    #[cfg(not(target_arch = "wasm32"))]
+    for kind in [
+        CeruneAsmSsa,
+        CeruneAsmSsaConstFoldV1,
+        CeruneNativeSsa,
+        CeruneNativeSsaConstFoldV1,
+    ] {
+        let info = whitebase.backend_info(kind).unwrap();
+        assert!(info.capabilities.supports(OperationKind::AddScalarF64));
+        if info.available {
+            let add = whitebase.prepare_add_scalar_f64(kind).unwrap();
+            for (a, b) in [(0.1, 0.2), (-0.0, -0.0), (f64::from_bits(1), 0.0)] {
+                assert_eq!(add(a, b).unwrap().to_bits(), (a + b).to_bits(), "{kind:?}");
+            }
+        } else {
+            assert!(matches!(
+                whitebase.prepare_add_scalar_f64(kind),
+                Err(whitebase_core::ComputeError::BackendUnavailable { .. })
+            ));
+        }
+    }
     for kind in [
         CeruneHir,
         CeruneMir,

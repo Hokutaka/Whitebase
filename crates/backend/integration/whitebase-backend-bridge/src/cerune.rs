@@ -272,6 +272,7 @@ impl Default for CeruneWatBackend {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub struct CeruneNativeBackend {
+    kind: BackendKind,
     adapter: Result<CeruneNativeAdapter, CeruneNativeAdapterError>,
 }
 
@@ -284,8 +285,24 @@ impl CeruneNativeBackend {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            kind: BackendKind::CeruneNative,
             adapter: CeruneNativeAdapter::new(),
         }
+    }
+    #[must_use]
+    pub fn ssa_backends() -> [Self; 2] {
+        use whitebase_cerune_native_adapter::NativeInput;
+        [
+            (BackendKind::CeruneNativeSsa, NativeInput::Ssa),
+            (
+                BackendKind::CeruneNativeSsaConstFoldV1,
+                NativeInput::SsaConstFoldV1,
+            ),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneNativeAdapter::with_input(input),
+        })
     }
 }
 
@@ -299,7 +316,7 @@ impl Default for CeruneNativeBackend {
 #[cfg(not(target_arch = "wasm32"))]
 impl ComputeBackend for CeruneNativeBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::CeruneNative
+        self.kind
     }
 
     fn capabilities(&self) -> BackendCapabilities {
@@ -366,6 +383,7 @@ impl ComputeBackend for CeruneWatBackend {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub struct CeruneAsmBackend {
+    kind: BackendKind,
     adapter: Result<CeruneAsmAdapter, CeruneAsmAdapterError>,
 }
 
@@ -378,8 +396,24 @@ impl CeruneAsmBackend {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            kind: BackendKind::CeruneAsm,
             adapter: CeruneAsmAdapter::new(),
         }
+    }
+    #[must_use]
+    pub fn ssa_backends() -> [Self; 2] {
+        use whitebase_cerune_asm_adapter::NativeInput;
+        [
+            (BackendKind::CeruneAsmSsa, NativeInput::Ssa),
+            (
+                BackendKind::CeruneAsmSsaConstFoldV1,
+                NativeInput::SsaConstFoldV1,
+            ),
+        ]
+        .map(|(kind, input)| Self {
+            kind,
+            adapter: CeruneAsmAdapter::with_input(input),
+        })
     }
 }
 
@@ -393,7 +427,7 @@ impl Default for CeruneAsmBackend {
 #[cfg(not(target_arch = "wasm32"))]
 impl ComputeBackend for CeruneAsmBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::CeruneAsm
+        self.kind
     }
 
     fn capabilities(&self) -> BackendCapabilities {
