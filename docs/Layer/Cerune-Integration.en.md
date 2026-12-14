@@ -1,19 +1,20 @@
-# Comparing eighteen ways to call the same Cerune function
+# Comparing 21 ways to call the same Cerune function
 
 [日本語](Cerune-Integration.md) · [Input](../../crates/backend/integration/add_scalar_f64.ceru) · [Runnable example](../../crates/compute/whitebase-runner/examples/cerune_routes.rs)
 
-Call `add(lhs: f64, rhs: f64)` on four executors, SSA with either constant folding or copy elimination, and twelve generated variants.
+Call `add(lhs: f64, rhs: f64)` on four executors, SSA with constant folding, copy elimination or conditional constant propagation, and fourteen generated variants.
 
 ```text
 add_scalar_f64.ceru
   └─ Cerune HIR
-       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1 / SSA + ssa-copy-elim-v1
+       ├─ HIR / MIR / SSA / SSA + ssa-const-fold-v1 / SSA + ssa-copy-elim-v1 / SSA + ssa-sccp-v1
        ├─ bytecode → VM
        ├─ C / LLVM / QBE → shared library
        ├─ MIR ─┬─ directly ──────────────────────┐
        │       ├─ SSA → MIR ─────────────────────┼─ ASM / Native Object → shared library
        │       ├─ SSA → ssa-const-fold-v1 → MIR ─┤
-       │       └─ SSA → ssa-copy-elim-v1 → MIR ──┘
+       │       ├─ SSA → ssa-copy-elim-v1 → MIR ──┤
+       │       └─ SSA → ssa-sccp-v1 → MIR ───────┘
        └─ WAT library → wasmi
                  ↓
         ComputeBackend::add_scalar_f64(lhs, rhs)
@@ -59,31 +60,34 @@ All adapters use the same Cerune revision from [Cargo.toml](../../Cargo.toml). T
 
 ## Mean time per host call
 
-One Release run per system on a Ryzen 9 5950X using [Cerune 966380a7](https://github.com/Cerune-Lang/Cerune/commit/966380a72d9f02a97a99e82a0f3846c247d0a8f1). Windows x64 used Rust 1.98.0. Linux x64 ran under WSL Ubuntu with Rust 1.97.1 and Clang 18 for LLVM.
+One Release run per system on a Ryzen 9 5950X using [Cerune 46c946f9](https://github.com/Cerune-Lang/Cerune/commit/46c946f9a1e92cd9f10e700d9c0002c1007d4097). Windows x64 used Rust 1.98.0. Linux x64 ran under WSL Ubuntu with Rust 1.97.1 and Clang 18 for LLVM.
 
 | Route | Windows ns | Linux ns |
 | --- | ---: | ---: |
-| HIR | 841.02 | 653.62 |
-| MIR | 492.92 | 369.01 |
-| SSA | 578.75 | 411.94 |
-| SSA + `ssa-const-fold-v1` | 576.60 | 409.75 |
-| SSA + `ssa-copy-elim-v1` | 578.46 | 408.41 |
-| VM | 437.32 | 286.31 |
-| C | 3.95 | 3.97 |
-| LLVM | 5.13 | 5.18 |
-| QBE | 7.28 | 6.45 |
-| WAT | 104.35 | 95.24 |
-| ASM | 10.68 | 9.47 |
-| ASM + SSA | 12.28 | 10.88 |
-| ASM + SSA + `ssa-const-fold-v1` | 12.36 | 10.91 |
-| ASM + SSA + `ssa-copy-elim-v1` | 12.26 | 12.30 |
-| Native Object | 10.69 | 9.33 |
-| Native Object + SSA | 12.24 | 10.88 |
-| Native Object + SSA + `ssa-const-fold-v1` | 12.24 | 10.91 |
-| Native Object + SSA + `ssa-copy-elim-v1` | 12.21 | 10.91 |
+| HIR | 814.07 | 637.82 |
+| MIR | 475.29 | 367.47 |
+| SSA | 587.68 | 422.41 |
+| SSA + `ssa-const-fold-v1` | 586.45 | 425.10 |
+| SSA + `ssa-copy-elim-v1` | 586.00 | 422.81 |
+| SSA + `ssa-sccp-v1` | 586.52 | 423.83 |
+| VM | 458.36 | 267.62 |
+| C | 4.23 | 4.27 |
+| LLVM | 5.43 | 4.88 |
+| QBE | 7.54 | 6.13 |
+| WAT | 103.36 | 97.86 |
+| ASM | 10.61 | 9.32 |
+| ASM + SSA | 12.25 | 10.84 |
+| ASM + SSA + `ssa-const-fold-v1` | 12.24 | 10.72 |
+| ASM + SSA + `ssa-copy-elim-v1` | 12.96 | 10.72 |
+| ASM + SSA + `ssa-sccp-v1` | 12.30 | 10.78 |
+| Native Object | 10.62 | 9.27 |
+| Native Object + SSA | 12.22 | 10.97 |
+| Native Object + SSA + `ssa-const-fold-v1` | 12.26 | 11.00 |
+| Native Object + SSA + `ssa-copy-elim-v1` | 12.26 | 11.00 |
+| Native Object + SSA + `ssa-sccp-v1` | 12.23 | 10.97 |
 
 Warm up for three batches of 10,000 calls and time ten more. Check the final result of every measured batch after timing. Per-call minima round down, maxima round up and the mean divides total time by 100,000 calls. Any zero-duration batch yields `TooFastToMeasure`.
 
-`prepare_add_scalar_f64` looks up each backend and checks support and availability before warmup. Times include invoking the selected backend, passing arguments and retrieving results. WAT also locks its store. This function adds two `f64` parameters. It has no constant expression or integer copy to remove, so treat the timing variation among the SSA variants as noise. To measure copy elimination, use [the integer swap example](https://github.com/Cerune-Lang/Cerune/blob/966380a72d9f02a97a99e82a0f3846c247d0a8f1/docs/design/ssa-copy-elimination.en.md). For a loop timed inside Cerune, see [the std:time example](https://github.com/Cerune-Lang/Cerune/blob/966380a72d9f02a97a99e82a0f3846c247d0a8f1/experiments/timing/README.en.md).
+`prepare_add_scalar_f64` looks up each backend and checks support and availability before warmup. Times include invoking the selected backend, passing arguments and retrieving results. WAT also locks its store. This function adds two `f64` parameters. It has no constant expression, branch or integer copy to remove, so treat the timing variation among the SSA variants as noise. To measure copy elimination, use [the integer swap example](https://github.com/Cerune-Lang/Cerune/blob/46c946f9a1e92cd9f10e700d9c0002c1007d4097/docs/design/ssa-copy-elimination.en.md). For conditional constant propagation, use [the packet counting example](https://github.com/Cerune-Lang/Cerune/blob/46c946f9a1e92cd9f10e700d9c0002c1007d4097/docs/design/ssa-sccp.en.md). For a loop timed inside Cerune, see [the std:time example](https://github.com/Cerune-Lang/Cerune/blob/46c946f9a1e92cd9f10e700d9c0002c1007d4097/experiments/timing/README.en.md).
 
 The previous loop searched the list on every addition, so late registrations paid more for lookup. On Windows the same ASM + SSA code took 66.00 ns with lookup and 12.45 ns per prepared call. Account for the change in timing scope when comparing older records.
