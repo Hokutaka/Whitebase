@@ -21,7 +21,7 @@ Whitebase Coreを中心としたモノレポとして構成されています。
 
 ## Documentation
 
-- [Cerune の 18 通りの呼出しと実測結果](docs/Layer/Cerune-Integration.md)
+- [Cerune の経路別の呼出し方と実測結果](docs/Layer/Cerune-Integration.md)
 - [詳しい説明](/docs/Overview.ja.md)
 - [プロジェクト構成](docs/project-tree.md)
 - [レイヤーの説明](docs/Layer/Layer-Overview.md)

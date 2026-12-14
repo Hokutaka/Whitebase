@@ -58,6 +58,12 @@ All adapters use the same Cerune revision from [Cargo.toml](../../Cargo.toml). T
 - `measure_add_scalar_f64` times selected targets. `run_add_scalar_f64_benchmark` times every registered implementation of this operation. For decimal rounding studies, `observe_add_scalar_f64` takes decimal strings and uses their decimal sum as the reference.
 - The example exits with status 1 on any missing route, mismatch, failure or unmeasurable result and prints the other results.
 
+## What a pull request checks
+
+[Windows and Linux CI](../../.github/workflows/main.yml) run the example above in debug mode. Each route must be present, all four results must match bit for bit, and every route must return timing data in the requested order. Use dedicated runs for the release performance comparison below.
+
+[QBE setup](../../scripts/ci-cerune-qbe.cjs) reads the QBE 1.3 archive in the Cerune checkout that Cargo fetched. It verifies the SHA-256 digest before extraction, so the job can use the same sources even during an outage of the QBE distribution site.
+
 ## Mean time per host call
 
 One Release run per system on a Ryzen 9 5950X using [Cerune 46c946f9](https://github.com/Cerune-Lang/Cerune/commit/46c946f9a1e92cd9f10e700d9c0002c1007d4097). Windows x64 used Rust 1.98.0. Linux x64 ran under WSL Ubuntu with Rust 1.97.1 and Clang 18 for LLVM.
