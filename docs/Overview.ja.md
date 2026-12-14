@@ -29,6 +29,7 @@ Whitebase は、すべての実装を1つに隠蔽することよりも、経路
 ## Cerune で同じ関数を呼ぶ
 
 [加算の実行例と実測](Layer/Cerune-Integration.md)では、同じ入力を各経路に渡し、戻り値の 64 ビットと所要時間を確認できます。
+[画素列の比較](Layer/Cerune-Columns.md)では、CPU・SIMD・GPU の計算結果と失敗した位置を照合し、機器の準備と転送にかかる時間も測ります。
 
 ```text
 Cerune がプログラムを変換

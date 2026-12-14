@@ -29,6 +29,7 @@ Whitebase favors making execution paths visible and comparable rather than flatt
 ## Calling a Cerune function
 
 The [addition example and measurements](Layer/Cerune-Integration.en.md) compare all 64 result bits and report the time for each route on the same inputs.
+The [pixel column example](Layer/Cerune-Columns.en.md) compares CPU, SIMD and GPU results and failure positions, and times device setup and transfers.
 
 ```text
 Cerune translates the program

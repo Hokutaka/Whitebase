@@ -1,0 +1,3 @@
+fn contrast(pixel: i32, average: i32) -> i32 {
+    return pixel - average;
+}
