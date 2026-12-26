@@ -1,5 +1,7 @@
 //! Check each Cerune addition before reporting its prepared host-call timing.
-use cerune_lang::embedding::{HostType, HostValue, IrRoute, ResolvedFunction, invoke_function};
+mod saved;
+
+use cerune_lang::embedding::{HostType, HostValue, ResolvedFunction, invoke_function};
 use std::error::Error;
 use whitebase_core::BackendKind::{self, *};
 use whitebase_runner::{
@@ -45,10 +47,8 @@ const ROUTES: &[BackendKind] = &[
     CeruneNativeSsaLicmV1Reuse,
 ];
 
-// Image loading is another way to prepare the same executors. Check it
-// before the timing loop, using Whitebase's existing addition source.
 fn saved_additions() -> Result<Vec<(BackendKind, ResolvedFunction)>, Box<dyn Error>> {
-    use cerune_lang::{compile_source_to_ir, ir::image, source::SourceMap};
+    use cerune_lang::{compile_source_to_ir, source::SourceMap};
     let mut sources = SourceMap::new();
     let id = sources.add(
         "add_scalar_f64.ceru",
@@ -56,41 +56,7 @@ fn saved_additions() -> Result<Vec<(BackendKind, ResolvedFunction)>, Box<dyn Err
     );
     let source = sources.get(id).ok_or("missing addition source")?;
     let program = compile_source_to_ir(source).map_err(|d| d.message().to_owned())?;
-    let depth = std::num::NonZeroU32::MIN;
-    let hir = image::load_ir(image::save_ir(&program, source, depth)?.as_slice())?;
-    let vm = image::load_vm(image::save_vm(&program, source, depth)?.as_slice())?;
-    let mut saved = vec![(
-        CeruneVm,
-        vm.resolve_function("add")
-            .map_err(|err| format!("VM image: {err:?}"))?,
-    )];
-    for (backend, route) in [
-        (CeruneHir, IrRoute::Hir),
-        (CeruneMir, IrRoute::Mir),
-        (CeruneSsa, IrRoute::Ssa),
-        (CeruneSsaConstFoldV1, IrRoute::SsaConstFoldV1),
-        (CeruneSsaCopyElimV1, IrRoute::SsaCopyElimV1),
-        (CeruneSsaSccpV1, IrRoute::SsaSccpV1),
-        (CeruneSsaLicmV1, IrRoute::SsaLicmV1),
-    ] {
-        let f = hir
-            .resolve_function("add", route)
-            .map_err(|err| format!("{route:?} from IR image: {err:?}"))?;
-        saved.push((backend, f));
-    }
-    for (route, function) in &saved {
-        if function.parameter_types() != [HostType::F64; 2]
-            || function.return_type() != Some(HostType::F64)
-            || function.call_depth_limit() != Some(depth)
-        {
-            return Err(format!(
-                "{} image changed add(f64, f64) -> f64 or depth 1",
-                route.display_name()
-            )
-            .into());
-        }
-    }
-    Ok(saved)
+    saved::binary(&program, source, "add", HostType::F64)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
