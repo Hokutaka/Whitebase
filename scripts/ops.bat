@@ -77,7 +77,9 @@ goto success
 
 :run_cpp_backend_build
 rem C++計算バックエンドのビルド
-call :cpp_backend_build
+call :cpp_backend_build false
+if errorlevel 1 goto error
+call :cpp_backend_build true
 if errorlevel 1 goto error
 goto success
 
@@ -266,7 +268,7 @@ rem RustからC++計算バックエンドへの接続確認
 echo.
 echo [Whitebase] Checking Rust to C++ backend adapter...
 
-call :cpp_backend_build
+call :cpp_backend_build true
 if errorlevel 1 exit /b 1
 
 cargo test -p %CPP_ADAPTER_PACKAGE% -- --nocapture
@@ -454,9 +456,9 @@ echo [Whitebase] Assembly library Release build completed.
 exit /b 0
 
 :cpp_backend_build
-rem C++計算バックエンドのビルド
+rem 引数が true なら Rust 用、false なら C++ クライアント用をビルド
 echo.
-echo [Whitebase] Building C++ computation backend...
+echo [Whitebase] Building C++ computation backend (WhitebaseRustAdapter=%~1)...
 
 call :find_msbuild
 if errorlevel 1 exit /b 1
@@ -470,6 +472,7 @@ if not exist "%CPP_BACKEND_PROJECT%" (
 "%MSBUILD%" "%CPP_BACKEND_PROJECT%" ^
     /t:Build ^
     /m ^
+    /p:WhitebaseRustAdapter=%~1 ^
     /p:Configuration=Debug ^
     /p:Platform=x64 ^
     /p:SolutionDir=%CPP_SOLUTION_DIR%\ ^
@@ -707,8 +710,8 @@ echo     C++スモークテストクライアントをビルドします。
 echo     Build the C++ smoke test client.
 echo.
 echo   cpp-backend-build
-echo     C++計算バックエンドの静的ライブラリをビルドします。
-echo     Build the C++ computation backend static library.
+echo     C++クライアント用とRust用のDebugライブラリをビルドします。
+echo     Build Debug libraries for the C++ client and Rust adapter.
 echo.
 echo   asm-build
 echo     Assemblyライブラリとスモークテストクライアントをビルドします。
@@ -776,7 +779,7 @@ rem Rust Adapterがリンクするネイティブライブラリを準備
 echo.
 echo [Whitebase] Preparing native libraries for Rust adapters...
 
-call :cpp_backend_build
+call :cpp_backend_build true
 if errorlevel 1 exit /b 1
 
 call :asm_build
