@@ -50,6 +50,8 @@ Run the common Windows setup and integrated checks from the repository root:
 .\scripts\ops.bat check
 ```
 
+On Windows x64 (MSVC), run `.\scripts\ops.bat cpp-backend-build` before calling `cargo test -p whitebase-cpp-adapter` directly. To build and test the adapter in one step, run `.\scripts\ops.bat cpp-adapter-check`.
+
 Windows GNU Native development additionally requires an MSYS2 UCRT64 environment with MinGW-w64 GCC, CMake, Ninja, and NASM.
 
 ### Linux x86_64

@@ -50,6 +50,8 @@ git switch -c feature/example
 .\scripts\ops.bat check
 ```
 
+Windows x64（MSVC）で `cargo test -p whitebase-cpp-adapter` を直接実行する場合は、先に `.\scripts\ops.bat cpp-backend-build` でライブラリを用意してください。ビルドからテストまでまとめて行うには `.\scripts\ops.bat cpp-adapter-check` を使えます。
+
 Windows GNU Nativeを開発する場合は、MSYS2 UCRT64環境とMinGW-w64 GCC、CMake、Ninja、NASMも必要です。
 
 ### Linux x86_64

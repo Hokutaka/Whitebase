@@ -78,6 +78,11 @@ jobs:
         shell: cmd
         run: scripts\ops.bat check
 
+      - name: Reject linker warnings in the Rust to C++ Debug adapter
+        env:
+          RUSTFLAGS: -Dlinker-messages
+        run: cargo test --locked -p whitebase-cpp-adapter --tests
+
       - name: Verify QBE from the locked Cerune source
         run: node scripts/ci-cerune-qbe.cjs
 
