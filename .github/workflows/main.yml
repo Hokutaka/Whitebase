@@ -123,6 +123,7 @@ jobs:
             xz-utils \
             cmake \
             nasm \
+            fonts-droid-fallback \
             pkg-config \
             curl \
             wget \
@@ -156,6 +157,9 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace --locked
+
+      - name: Check Japanese labels and logs without opening a window
+        run: cargo test --locked -p whitebase-control-center -- --ignored --exact tests::japanese_glyphs_render_in_labels_and_logs
 
       - name: Build QBE from the locked Cerune source
         run: |
