@@ -1,4 +1,6 @@
-### Whitebase Control Center
+# Whitebase Control Center
+
+[English](Whitebase%20Control%20Center.en.md)
 
 ![Whitebase Control Center](../images/whitebase-control-center.png)
 
@@ -7,30 +9,22 @@
 ワークスペースのチェック、フォーマット確認、Clippy、テスト、ビルド、Whitebase Serverの起動・停止などを実行できます。
 標準出力、実行状態、処理時間は画面上で確認できます。
 
-Debug版を起動します。
+## リポジトリのルートで起動する
 
-```powershell
-cargo run -p whitebase-control-center
+```sh
+cargo run --locked -p whitebase-control-center
 ```
 
-Release版をビルドします。
+配布用のビルドには `cargo build --release --locked -p whitebase-control-center` を使います。`target/release/` に Windows では `whitebase-control-center.exe`、Linux では `whitebase-control-center` ができます。
 
-```powershell
-cargo build --release -p whitebase-control-center
+## 日本語の表示を確かめる
+
+ボタンの文字と等幅のログに日本語を表示するときは、OS に入っているフォントから必要な字形を探します。文字が四角く表示されるときは、日本語を含むフォントを追加してアプリを起動し直してください。Ubuntu の CI では `fonts-droid-fallback` を使います。
+
+次の試験ではウィンドウを開かずに、両方の書体で「日本語のテスト」を組みます。各文字の字形と、その字形を描いた画像上の領域を確認します。
+
+```sh
+cargo test --locked -p whitebase-control-center -- --ignored --exact tests::japanese_glyphs_render_in_labels_and_logs
 ```
 
-生成される実行ファイルは以下です。
-
-```text
-Windows: target/release/whitebase-control-center.exe
-Linux:   target/release/whitebase-control-center
-```
-
-Windows専用の`Whitebase Control Panel`とは別に、OSをまたいだ共通の開発操作を提供します。
-内部では`scripts/ops.bat`を呼び出しているため、コマンドラインと同じ処理を実行できます。  
-標準出力、終了コード、処理時間は画面上で確認できます。
-
-`scripts/ops.bat`のコマンド及び、`Whitebase Control Panel`については以下を参考にしてください。
-- [Whitebase Operations](../tools/Whitebase%20Operations.md)
-- [Whitebase Control Panel](../tools/Whitebase%20Control%20Panel.md)
-
+Cargo の操作はアプリが直接実行します。Windows で C++ などをビルドするときは `scripts/ops.bat` を使います。各コマンドは [Whitebase Operations](Whitebase%20Operations.md) と [Whitebase Control Panel](Whitebase%20Control%20Panel.md) で確認できます。

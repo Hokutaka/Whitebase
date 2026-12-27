@@ -44,6 +44,11 @@ fn strip_ansi_escape_sequences(input: &str) -> String {
     output
 }
 
+fn install_japanese_fonts(ctx: &egui::Context) {
+    let provider = egui_system_font_provider::SystemFontProvider::new().with_locale(Some("ja"));
+    ctx.add_font_provider(std::sync::Arc::new(provider));
+}
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -56,12 +61,7 @@ fn main() -> eframe::Result {
         "Whitebase Control Center",
         options,
         Box::new(|creation_context| {
-            egui_system_fonts::add_with_region(
-                &creation_context.egui_ctx,
-                egui_system_fonts::FontRegion::Japanese,
-                egui_system_fonts::FontStyle::Sans,
-            );
-
+            install_japanese_fonts(&creation_context.egui_ctx);
             Ok(Box::new(ControlCenterApp::default()))
         }),
     )
@@ -1195,6 +1195,28 @@ impl ControlCenterApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an installed Japanese font"]
+    fn japanese_glyphs_render_in_labels_and_logs() {
+        let ctx = egui::Context::default();
+        install_japanese_fonts(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            for style in [egui::TextStyle::Body, egui::TextStyle::Monospace] {
+                let id = style.resolve(ui.style());
+                ui.fonts_mut(|fonts| {
+                    let text = "日本語のテスト";
+                    assert!(fonts.has_glyphs(&id, text), "{style:?}");
+                    let line = fonts.layout_no_wrap(text.into(), id, egui::Color32::WHITE);
+                    let glyphs = &line.rows[0].glyphs;
+                    assert_eq!(glyphs.len(), text.chars().count());
+                    assert!(glyphs.iter().all(|glyph| !glyph.uv_rect.is_nothing()));
+                });
+            }
+        });
+        // This test inspects the glyphs without uploading the font atlas to a GPU.
+        output.textures_delta.clear();
+    }
 
     #[test]
     fn format_command_checks_all_workspace_packages() {
