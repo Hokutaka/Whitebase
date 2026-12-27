@@ -143,8 +143,8 @@ Server へ接続できない場合は WebAssembly を使用します。
 
 ```text
 Browser
-  ↓
-WebAssembly
+  ├─ 計測 → Web Worker → WebAssembly
+  └─ 加算の観測 → WebAssembly
   ↓
 whitebase-interface
   ↓
@@ -153,7 +153,7 @@ Runner / Whitebase Core
 WASM で利用可能な Backend
 ```
 
-WASM 経路でも Core / Runner の構造は維持されます。どの Backend が実行対象になるかは、Operation の Capability と wasm32 環境での availability によって決まります。
+[ブラウザ版の計測](../apps/whitebase-app/README.md)は、実行のたびに Web Worker で WASM を初期化します。画面では計測中も次の条件を選べます。Runner は演算と wasm32 環境に対応する Backend を計測し、画面は結果またはエラーを受け取ると Worker を終了します。
 
 Rust SIMD Backend は wasm32 では WebAssembly SIMD128 を使用します。現在の Whitebase WebAssembly artifact は SIMD128 対応 runtime を実行要件とし、SIMD128 非対応 runtime 向けの baseline artifact は提供していません。
 

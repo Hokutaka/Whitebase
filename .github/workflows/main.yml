@@ -68,6 +68,10 @@ jobs:
         shell: cmd
         run: scripts\ops.bat setup
 
+      - name: Check browser benchmark worker replies and cleanup
+        working-directory: apps/whitebase-app
+        run: npm test
+
       - name: Check Windows GNU native backends
         shell: pwsh
         env:
