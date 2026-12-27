@@ -68,6 +68,10 @@ jobs:
         shell: cmd
         run: scripts\ops.bat setup
 
+      - name: Check browser benchmark worker replies and cleanup
+        working-directory: apps/whitebase-app
+        run: npm test
+
       - name: Check Windows GNU native backends
         shell: pwsh
         env:
@@ -77,6 +81,11 @@ jobs:
       - name: Run integrated check
         shell: cmd
         run: scripts\ops.bat check
+
+      - name: Reject linker warnings in the Rust to C++ Debug adapter
+        env:
+          RUSTFLAGS: -Dlinker-messages
+        run: cargo test --locked -p whitebase-cpp-adapter --tests
 
       - name: Verify QBE from the locked Cerune source
         run: node scripts/ci-cerune-qbe.cjs

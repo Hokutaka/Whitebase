@@ -33,23 +33,33 @@ fn cargo_configuration() -> &'static str {
 }
 
 fn link_windows_library(manifest_dir: &Path, configuration: &str) {
+    let (directory, library, instruction) = match configuration {
+        "Debug" => (
+            "RustDebug",
+            "Whitebase.CppBackend.Rust",
+            r"Run scripts\ops.bat cpp-backend-build first.",
+        ),
+        "Release" => (
+            "Release",
+            "Whitebase.CppBackend",
+            "Build Whitebase.CppBackend for x64/Release first.",
+        ),
+        _ => unreachable!("validated Cargo configuration"),
+    };
     let library_directory = repository_root(manifest_dir)
         .join("native")
         .join("Whitebase.Cpp")
         .join("x64")
-        .join(configuration);
-    let library_file = library_directory.join("Whitebase.CppBackend.lib");
+        .join(directory);
+    let library_file = library_directory.join(format!("{library}.lib"));
 
-    require_library(
-        &library_file,
-        &format!("Build Whitebase.CppBackend for x64/{configuration} first."),
-    );
+    require_library(&library_file, instruction);
 
     println!(
         "cargo:rustc-link-search=native={}",
         library_directory.display()
     );
-    println!("cargo:rustc-link-lib=static:-bundle=Whitebase.CppBackend");
+    println!("cargo:rustc-link-lib=static:-bundle={library}");
     println!("cargo:rerun-if-changed={}", library_file.display());
 }
 

@@ -143,8 +143,8 @@ If the server cannot be reached, the application uses WebAssembly.
 
 ```text
 Browser
-  ↓
-WebAssembly
+  ├─ Benchmark → Web Worker → WebAssembly
+  └─ Scalar observation → WebAssembly
   ↓
 whitebase-interface
   ↓
@@ -153,7 +153,7 @@ Runner / Whitebase Core
 Backends available on WASM
 ```
 
-The Core / Runner structure is preserved on the WASM route. Which backends participate depends on operation capabilities and availability in the wasm32 environment.
+Each [browser benchmark](../apps/whitebase-app/README.en.md) initializes WASM in a Web Worker. You can choose the next settings while Runner measures the backends that support the operation on wasm32. The app terminates the worker after receiving a result or an error.
 
 Rust SIMD uses WebAssembly SIMD128 on wasm32. The current Whitebase WebAssembly artifact requires a SIMD128-capable runtime; a baseline artifact for runtimes without SIMD128 is not currently provided.
 

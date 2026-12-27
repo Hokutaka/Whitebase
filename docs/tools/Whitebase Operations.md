@@ -28,11 +28,24 @@ Windows環境では、開発・テスト・ビルド用の操作を
 | `wasm-build` | WebAssemblyのブラウザ用成果物を生成します。 | Build browser-compatible WebAssembly artifacts. |
 | `c-api-build` | Rust C APIのDLLとインポートライブラリをビルドします。 | Build the Rust C API DLL and import library. |
 | `cpp-build` | C++スモークテストクライアントをビルドします。 | Build the C++ smoke test client. |
-| `cpp-backend-build` | C++計算バックエンドの静的ライブラリをビルドします。 | Build the C++ computation backend static library. |
+| `cpp-backend-build` | C++クライアント用とRust用のDebugライブラリをビルドします。 | Build Debug libraries for the C++ client and Rust adapter. |
 | `asm-build` | Assemblyライブラリとスモークテストクライアントをビルドします。 | Build the Assembly library and smoke test client. |
 | `web-build` | フロントエンドをビルドします。 | Build the frontend. |
 | `tauri-build` | Tauriデスクトップアプリケーションをビルドします。 | Build the Tauri desktop application. |
 | `clean` | 生成されたビルド成果物を削除します。 | Remove generated build artifacts. |
+
+### Windows x64 の C++ ライブラリ
+
+`cpp-backend-build` は同じ C++ ソースから次の2本を作ります。パスは `native/Whitebase.Cpp/x64/` からの相対パスです。
+
+| 呼び出す側 / Caller | ファイル / Library | MSVC | 確認 / Test |
+| --- | --- | --- | --- |
+| Visual Studio の C++ クライアント | `Debug/Whitebase.CppBackend.lib` | `/MDd`、`/ZI`、`_DEBUG` | `cpp-backend-check` |
+| Rust アダプター | `RustDebug/Whitebase.CppBackend.Rust.lib` | `/MD`、`/Zi` | `cpp-adapter-check` |
+
+C++ クライアントではデバッグ用ランタイムと実行中のコード編集を使えます。Rust 用は `WhitebaseRustAdapter=true` を指定してビルドし、Rust の Windows MSVC 版が標準で使う動的ランタイムに合わせ、デバッグ情報を PDB に残します。それぞれの確認コマンドは、必要なライブラリを先にビルドします。
+
+On Windows x64, `cpp-backend-build` builds both libraries from the same C++ sources under `native/Whitebase.Cpp/x64/`. The C++ client keeps its debug runtime and Edit and Continue. The adapter matches Rust’s default dynamic runtime on Windows MSVC and keeps debug symbols in a PDB. Each test command builds the library it needs.
 
 ### Linux Native用開発コマンド
 

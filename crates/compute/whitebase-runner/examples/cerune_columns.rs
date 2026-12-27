@@ -1,11 +1,17 @@
 //! Check batched integer results first, then time complete, prepared kernel calls.
+mod saved;
+
 use cerune_lang::{
     codegen::compute::{Backend, Device, Kernel, Options, Run},
-    compile_to_ir,
+    compile_source_to_ir,
+    embedding::{HostType, HostValue, ResolvedFunction, invoke_function},
     mir::{self, ssa},
+    source::SourceMap,
+    types::IntegerType,
 };
 use serde_json::{Value, json};
 use std::{error::Error, time::Instant};
+use whitebase_core::BackendKind;
 use whitebase_runner::RunnerConfig;
 
 const SOURCE: &str = include_str!("../../../backend/integration/contrast.ceru");
@@ -34,15 +40,71 @@ fn input(n: usize) -> ([Vec<Value>; 2], Vec<Value>) {
     (cols, expected)
 }
 
-fn check(kernel: &Kernel<'_>, device: Option<Device<'_>>) -> Result<()> {
+// Each scalar call is independent, so visit every lane even after an overflow.
+// Run the good batch again with the same handles to detect stale failure state.
+fn check_saved(
+    functions: &[(BackendKind, ResolvedFunction)],
+    cols: &[Vec<Value>; 2],
+    bad: &[Vec<Value>; 2],
+    fault: &Value,
+) -> Result<()> {
+    let origin = &fault["origin"];
+    for (route, function) in functions {
+        for [pixels, averages] in [cols, bad, cols] {
+            for (lane, (p, a)) in pixels.iter().zip(averages).enumerate() {
+                let pixel = i32::try_from(p.as_i64().ok_or("invalid pixel")?)?;
+                let average = i32::try_from(a.as_i64().ok_or("invalid average")?)?;
+                let actual =
+                    invoke_function(function, &[HostValue::I32(pixel), HostValue::I32(average)]);
+                let matches = match (&actual, pixel.checked_sub(average)) {
+                    (Ok(result), Some(value)) => {
+                        result.return_value() == Some(&HostValue::I32(value))
+                            && result.output().is_empty()
+                    }
+                    (Err(error), None) => {
+                        error.output().is_empty()
+                            && error.runtime_failure().is_some_and(|f| {
+                                fault["reason"] == f.code.name()
+                                    && origin["node"] == f.node_id.0
+                                    && origin["source"] == f.span.source_id().index()
+                                    && origin["start"] == f.span.start()
+                                    && origin["end"] == f.span.end()
+                            })
+                    }
+                    _ => false,
+                };
+                if !matches {
+                    return Err(format!(
+                        "{} image mismatch at lane {lane}: {pixel} - {average} returned {actual:?}",
+                        route.display_name()
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check(
+    ssa: &ssa::Program,
+    original: &Kernel<'_>,
+    device: Option<Device<'_>>,
+    functions: &[(BackendKind, ResolvedFunction)],
+) -> Result<()> {
     // Straddle both the four-wide SIMD group and the 64-wide GPU workgroup.
     let (cols, expected) = input(67);
     let mut bad = cols.clone();
-    for i in [3, 4, 64, 66] {
-        bad[0][i] = i32::MIN.into();
-        bad[1][i] = 1.into();
+    for (i, pixel, average) in [
+        (3, i32::MIN, 1),
+        (4, i32::MAX, -1),
+        (64, i32::MIN, 1),
+        (66, i32::MAX, -1),
+    ] {
+        bad[0][i] = pixel.into();
+        bad[1][i] = average.into();
     }
-    let reference = run(kernel, &bad, Backend::Cpu, 1);
+    let reference = run(original, &bad, Backend::Cpu, 1);
     let stop = &reference.report["stop"];
     let start = SOURCE.find("pixel - average").unwrap();
     if reference.output.is_ok()
@@ -62,7 +124,30 @@ fn check(kernel: &Kernel<'_>, device: Option<Device<'_>>) -> Result<()> {
     if let Some(d) = device {
         routes.extend([(Backend::Gpu(d), 1), (Backend::Compare(d), 1)]);
     }
-    for (backend, workers) in routes {
+    let check_kernel =
+        |kernel: &Kernel<'_>| check_routes(kernel, &routes, &cols, &bad, &expected, &reference);
+    check_kernel(original)?;
+    eprintln!("original SSA OK");
+    check_saved(functions, &cols, &bad, &stop["fault"])?;
+    eprintln!("{} saved contrast routes OK", functions.len());
+    for pass in ssa::Pass::ALL {
+        let kernel = Kernel::compile_with_pass(ssa, "contrast", Some(pass))?;
+        check_kernel(&kernel)?;
+        eprintln!("{} OK", pass.name());
+    }
+    Ok(())
+}
+
+fn check_routes(
+    kernel: &Kernel<'_>,
+    routes: &[(Backend<'_>, usize)],
+    cols: &[Vec<Value>],
+    bad: &[Vec<Value>],
+    expected: &[Value],
+    reference: &Run,
+) -> Result<()> {
+    let stop = &reference.report["stop"];
+    for &(backend, workers) in routes {
         let verify = |ok: Run, failed: Run| -> Result<()> {
             if ok.output? != expected {
                 return Err(format!("{backend:?} pixel difference mismatch").into());
@@ -89,8 +174,8 @@ fn check(kernel: &Kernel<'_>, device: Option<Device<'_>>) -> Result<()> {
             Ok(())
         };
         verify(
-            run(kernel, &cols, backend, workers),
-            run(kernel, &bad, backend, workers),
+            run(kernel, cols, backend, workers),
+            run(kernel, bad, backend, workers),
         )?;
         if matches!(backend, Backend::Gpu(_) | Backend::Compare(_)) {
             let mut prepared = kernel.prepare_gpu(Options {
@@ -98,8 +183,8 @@ fn check(kernel: &Kernel<'_>, device: Option<Device<'_>>) -> Result<()> {
                 workers,
                 ..Options::default()
             })?;
-            let failed = prepared.run(&bad);
-            let ok = prepared.run(&cols);
+            let failed = prepared.run(bad);
+            let ok = prepared.run(cols);
             if ok.report.get("stop").is_some()
                 || ok.report["setup_ns"] != 0
                 || ok.report["prepared_setup_ns"] != json!(prepared.setup_ns())
@@ -213,17 +298,21 @@ fn main() -> Result<()> {
             );
         }
     };
-    let hir = compile_to_ir(SOURCE).map_err(|e| format!("{e:?}"))?;
+    let mut sources = SourceMap::new();
+    let id = sources.add("contrast.ceru", SOURCE);
+    let source = sources.get(id).ok_or("missing contrast source")?;
+    let hir = compile_source_to_ir(source).map_err(|d| d.message().to_owned())?;
+    let functions = saved::binary(
+        &hir,
+        source,
+        "contrast",
+        HostType::Integer(IntegerType::I32),
+    )?;
     let mir = mir::lower(&hir).map_err(|e| format!("{e:?}"))?;
     let ssa = ssa::construct(&mir).map_err(|e| format!("{e:?}"))?;
     let original = Kernel::compile(&ssa, "contrast", false)?;
-    check(&original, device)?;
-    eprintln!("original SSA OK");
-    for pass in ssa::Pass::ALL {
-        let kernel = Kernel::compile_with_pass(&ssa, "contrast", Some(pass))?;
-        check(&kernel, device)?;
-        eprintln!("{} OK", pass.name());
-    }
+    check(&ssa, &original, device, &functions)?;
+    drop(functions);
     if only_check {
         return Ok(());
     }

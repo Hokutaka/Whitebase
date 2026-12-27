@@ -24,6 +24,16 @@ cargo run --locked -p whitebase-runner --release --features cerune-gpu --example
 - The second command measures one CPU thread, four CPU threads and one SIMD thread processing four pixels at a time with SSE2.
 - The third adds GPU runs with per-call setup and with a prepared device and shader. Select an API (`vulkan`, `dx12`, `metal`) and device kind (`hardware`, `software`) available on your system. An unavailable request exits with an error.
 
+## Check the saved function too
+
+[The pinned Cerune v0.12.0](https://github.com/Cerune-Lang/Cerune/tree/1cd4dd3aac3d781ace4eca598f0d480428bad7ce) supports saving `i32` subtraction. Both `--check` and the checks before timing compile `contrast.ceru` once and prepare the batch kernel and the [saved functions](../../crates/compute/whitebase-runner/examples/saved/mod.rs) from the same program.
+
+1. Reload IR and VM images in memory. Run the IR through HIR, MIR, SSA and four SSA passes applied individually. The VM runs its saved instructions. All eight functions must take two `i32` arguments, return an `i32` and retain a call depth limit of one.
+2. Call each function once per pixel for 67 valid pairs, 67 pairs with four overflows, then the original 67 pairs again. Positions 3 and 64 test `i32::MIN - 1`. Positions 4 and 66 test `i32::MAX - (-1)`. Each call is independent, so the check continues after a failed pixel.
+3. Compare values with Rust's `checked_sub`. Compare the failure reason, node ID, file ID and source span with the CPU run of the original SSA. Standard output must be empty on success and on failure.
+
+The example releases the saved functions after these 1,608 calls and starts timing the batch kernels.
+
 ## Read the measurements
 
 Prepare a kernel from the original SSA. For each of 65,539 positions `i`, use `(71*i+11)%256` as the pixel and `(43*i+59)%256` as the average. Rotate the first route each round. The runner defaults give three warmups and ten measurements. Check every output after each call.

@@ -6,9 +6,14 @@ import {
 } from "./compute-client";
 
 import {
-  observe_add_scalar_f64 as observeAddScalarF64Wasm,
-  run_benchmark as runBenchmarkWasm,
-} from "./wasm/whitebase_wasm";
+  runWasmBenchmark,
+  type BackendResult,
+  type BenchmarkOperation,
+  type BenchmarkPrecision,
+  type BenchmarkReport,
+  type BenchmarkRequest,
+} from "./benchmark";
+import { observe_add_scalar_f64 as observeAddScalarF64Wasm } from "./wasm/whitebase_wasm";
 
 import "./styles.css";
 
@@ -40,44 +45,6 @@ interface ScalarF64Observation {
   reference: F64Value;
   results: ScalarF64BackendResult[];
   allBackendsMatch: boolean;
-}
-
-type BenchmarkOperation = "add-array" | "add-scalar-f64" | "sum-f64";
-
-type BenchmarkPrecision = "f32" | "f64";
-
-interface BenchmarkRequest {
-  operation: BenchmarkOperation;
-  precision: BenchmarkPrecision;
-  inputLength: number;
-  warmupIterations: number;
-  measuredIterations: number;
-}
-
-interface BenchmarkReport {
-  operation: BenchmarkOperation;
-  precision: BenchmarkPrecision;
-  inputLength: number;
-  referenceBackend: string;
-  warmupIterations: number;
-  measuredIterations: number;
-  absoluteTolerance: number;
-  results: BackendResult[];
-}
-
-interface BackendResult {
-  backend: string;
-  status: "completed" | "unavailable" | "failed";
-  timingStatus: "measured" | "too-fast-to-measure" | null | undefined;
-  iterations: number | null | undefined;
-  totalNanoseconds: number | null | undefined;
-  minimumNanoseconds: number | null | undefined;
-  maximumNanoseconds: number | null | undefined;
-  meanNanoseconds: number | null | undefined;
-  matchesReference: boolean | null | undefined;
-  mismatchCount: number | null | undefined;
-  maximumAbsoluteError: number | null | undefined;
-  error: string | null | undefined;
 }
 
 interface ApiError {
@@ -789,13 +756,7 @@ async function executeBenchmark(
     return invoke<BenchmarkReport>("run_benchmark", { request });
   }
   if (route === "wasm") {
-    return runBenchmarkWasm(
-      request.operation,
-      request.precision,
-      request.inputLength,
-      request.warmupIterations,
-      request.measuredIterations,
-    ) as BenchmarkReport;
+    return runWasmBenchmark(request);
   }
   let response: Response;
   try {
