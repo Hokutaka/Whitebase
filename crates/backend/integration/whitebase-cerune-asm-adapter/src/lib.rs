@@ -35,12 +35,6 @@ use libloading::Library;
 ))]
 use tempfile::TempDir;
 
-#[cfg(any(
-    all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
-    all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
-))]
-const WHITEBASE_ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64";
-
 const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
 /// Cerune ASM artifactの生成先です。
@@ -126,10 +120,7 @@ pub fn emit_add_scalar_f64_asm_from(
         .map_err(|error| CeruneAsmAdapterError::Compilation(error.message().to_owned()))
 }
 
-#[cfg(any(
-    all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
-    all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
-))]
+#[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
 fn add_whitebase_wrapper(mut assembly: String) -> String {
     assembly.push_str(concat!(
         "\n.text\n",
@@ -220,9 +211,22 @@ impl CeruneAsmAdapter {
     all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
 ))]
 fn prepare_native(input: NativeInput) -> Result<CeruneAsmAdapter, CeruneAsmAdapterError> {
-    let target = host_target();
-    let assembly = emit_add_scalar_f64_asm_from(target, input)?;
-    let assembly = add_whitebase_wrapper(assembly);
+    #[cfg(target_os = "windows")]
+    let (assembly, name) = {
+        let asm = emit_add_scalar_f64_asm_from(CeruneAsmTarget::X86_64PcWindowsMsvc, input)?;
+        (
+            add_whitebase_wrapper(asm),
+            "whitebase_cerune_add_scalar_f64",
+        )
+    };
+    #[cfg(target_os = "linux")]
+    let (assembly, name) = {
+        let asm = input
+            .linux_library()
+            .and_then(|lib| lib.native_program().render_asm())
+            .map_err(|err| CeruneAsmAdapterError::Compilation(err.message().to_owned()))?;
+        (asm, native_input::LINUX_ADD_SYMBOL)
+    };
 
     let workspace =
         tempfile::tempdir().map_err(|error| CeruneAsmAdapterError::Io(error.to_string()))?;
@@ -240,10 +244,10 @@ fn prepare_native(input: NativeInput) -> Result<CeruneAsmAdapter, CeruneAsmAdapt
         .map_err(|error| CeruneAsmAdapterError::LibraryLoad(error.to_string()))?;
 
     // SAFETY:
-    // Whitebaseが同一artifactへ追加した固定名のC ABI wrapperです。
+    // Linux では公開時に型を確認し、Windows では上記の C ABI ラッパーを使います。
     let add_scalar_f64 = unsafe {
         let symbol: libloading::Symbol<AddScalarF64Function> = library
-            .get(WHITEBASE_ADD_SCALAR_F64_SYMBOL)
+            .get(name.as_bytes())
             .map_err(|error| CeruneAsmAdapterError::SymbolLoad(error.to_string()))?;
 
         *symbol
@@ -254,16 +258,6 @@ fn prepare_native(input: NativeInput) -> Result<CeruneAsmAdapter, CeruneAsmAdapt
         _library: library,
         _workspace: workspace,
     })
-}
-
-#[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
-const fn host_target() -> CeruneAsmTarget {
-    CeruneAsmTarget::X86_64PcWindowsMsvc
-}
-
-#[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
-const fn host_target() -> CeruneAsmTarget {
-    CeruneAsmTarget::X86_64UnknownLinuxGnu
 }
 
 #[cfg(target_os = "windows")]
@@ -399,10 +393,7 @@ mod tests {
         assert!(asm.contains(".note.GNU-stack"));
     }
 
-    #[cfg(any(
-        all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
-        all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
-    ))]
+    #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
     #[test]
     fn adds_whitebase_wrapper_to_asm() {
         let asm = emit_add_scalar_f64_asm(CeruneAsmTarget::X86_64PcWindowsMsvc).unwrap();

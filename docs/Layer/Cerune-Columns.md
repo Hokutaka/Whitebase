@@ -27,7 +27,7 @@ cargo run --locked -p whitebase-runner --release --features cerune-gpu --example
 
 ## 保存した関数でも確かめる
 
-[使っている Cerune v0.12.0](https://github.com/Cerune-Lang/Cerune/tree/1cd4dd3aac3d781ace4eca598f0d480428bad7ce) では、`i32` の引き算を保存できます。`--check` と計測前の検査では、`contrast.ceru` を一度読み、同じプログラムから画素列を計算する関数と[保存した関数](../../crates/compute/whitebase-runner/examples/saved/mod.rs)を用意します。
+[Cargo.toml](../../Cargo.toml) で指定した [Cerune 開発版 685fd214](https://github.com/Cerune-Lang/Cerune/tree/685fd2142fd2f789bbb4f3a11b899f9365792915) では、`i32` の引き算を保存できます。`--check` と計測前の検査では、`contrast.ceru` を一度読み、同じプログラムから画素列を計算する関数と[保存した関数](../../crates/compute/whitebase-runner/examples/saved/mod.rs)を用意します。
 
 1. IR と VM の保存データをメモリから読み戻します。IR は HIR・MIR・SSA と SSA に変換を1個ずつ施した4通り、VM は保存した命令で実行します。8通りで引数2個と戻り値の型が `i32`、呼出し深さの上限が1であることを確かめます。
 2. 同じ関数に1画素ずつ、正常な67組、桁あふれを含む67組、元の67組の順に渡します。位置3・64では `i32::MIN - 1`、位置4・66では `i32::MAX - (-1)` を試します。各呼出しは独立しているため、失敗した次の画素も検査できます。
