@@ -25,7 +25,7 @@ add_scalar_f64.ceru
 
 ## Run
 
-Follow the [development setup](../../CONTRIBUTING.en.md). On Windows x64 use MSVC, Clang and LLD. On Linux x64 install C and C++ compilers, Clang and objcopy, then run `bash scripts/linux-native.sh release`. Keep LF endings for that script when sharing a Windows checkout with WSL.
+Follow the [development setup](../../CONTRIBUTING.en.md). On Windows x64 use MSVC, Clang and LLD. On Linux x64 (GNU) install C and C++ compilers and Clang, then run `bash scripts/linux-native.sh release`. Keep LF endings for that script when sharing a Windows checkout with WSL.
 
 Put QBE 1.3 on PATH or set `WHITEBASE_QBE` to its executable. Windows uses `amd64_win` and Linux uses `amd64_sysv`. To choose a Clang version that reads the emitted LLVM IR, set `WHITEBASE_LLVM_CLANG`.
 
@@ -46,18 +46,21 @@ Before timing, Whitebase saves the addition function as IR and VM images in memo
 
 ## Prepare the function
 
-All adapters use the same Cerune revision from [Cargo.toml](../../Cargo.toml). The [backend bridge](../../crates/backend/integration/whitebase-backend-bridge/src/cerune.rs) reports capabilities and availability to Core.
+[Cargo.toml](../../Cargo.toml) pins all adapters to [Cerune development revision 685fd214](https://github.com/Cerune-Lang/Cerune/tree/685fd2142fd2f789bbb4f3a11b899f9365792915). The [backend bridge](../../crates/backend/integration/whitebase-backend-bridge/src/cerune.rs) reports capabilities and availability to Core.
 
 | Route | Work before timing |
 | --- | --- |
 | HIR, MIR, SSA, VM | `whitebase-cerune-vm-adapter` keeps a function prepared by `resolve_ir_function` or `resolve_function`. The SSA variant selects the requested pass. |
-| C, LLVM, QBE, ASM | Expose a host symbol, build a shared library and load the function. |
-| Native Object | Adapt the function symbol in Windows COFF or Linux ELF and link it. |
+| C, LLVM, QBE | Expose a host symbol, build a shared library and load the function. |
+| ASM and Native Object on Linux x64 (GNU) | Export `add` with the [Cerune library API](https://github.com/Cerune-Lang/Cerune/blob/685fd2142fd2f789bbb4f3a11b899f9365792915/docs/design/native-library.en.md). Before linking, check the `Abi::Direct` convention, the symbol `cerune_export_add` and the signature `(f64, f64) -> f64`. |
+| ASM and Native Object on Windows x64 | Add an entry point that jumps to `add` in ASM. In COFF, expose the function under the host symbol before linking. |
 | WAT | Prefix the same function with `pub`, export just `add` via `emit_library` and check its signature in wasmi. |
+
+WAT and both Linux adapters share the [public declaration](../../crates/backend/integration/scalar_library.rs). Offsets count the leading `pub `. Inspect the Linux instructions before linking with `NativeInput::Mir.linux_library()?.native_program()`. The library’s `export_manifest()` lists the function name, types and declaration span.
 
 ### Check which loads disappeared
 
-[Instruction selection](../../crates/backend/integration/native_input.rs) takes six MIR inputs. One comes directly from HIR, one takes the SSA round trip and four each run a single SSA pass. For each input, build default and register reuse variants, then produce a shared library from assembly and another from the object. The example labels the second selection `register reuse`.
+[Instruction selection](../../crates/backend/integration/native_input.rs) takes six MIR inputs. One comes directly from HIR, one takes the SSA round trip and four each run a single SSA pass. Each input has a default variant and one with register reuse. For each of these 12 settings, build one shared library from assembly and another from the object. The example labels the second selection `register reuse`.
 
 On both Windows and Linux this version of `add` saves two loads immediately following stores for every input. Unit tests check the count with `reused_loads()`, compare all origins and require changes in both assembly and object bytes. The timings below include calling the shared library and retrieving the result.
 
@@ -76,6 +79,8 @@ On both Windows and Linux this version of `add` saves two loads immediately foll
 The [loop example](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/docs/design/ssa-licm.en.md) computes a row of pixels. The [register reuse example](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/docs/design/native-encoder.en.md) shows each store and the omitted load.
 
 ## Mean time per host call
+
+At the time of these measurements, Whitebase added a jump in Linux assembly and used `objcopy` to rename the ELF symbol. Both Linux routes now call `cerune_export_add` directly.
 
 Median of three mean times per route, each from a fresh release process on a Ryzen 9 5950X using [Cerune 4137e87a](https://github.com/Cerune-Lang/Cerune/commit/4137e87aba321db6d0370c1874f0c050e21f1803). Windows x64 used Rust 1.98.0. Linux x64 ran under WSL Ubuntu with Rust 1.97.1 and Clang 18 for LLVM.
 
