@@ -26,7 +26,7 @@ cargo run --locked -p whitebase-runner --release --features cerune-gpu --example
 
 ## Check the saved function too
 
-[The pinned Cerune v0.12.0](https://github.com/Cerune-Lang/Cerune/tree/1cd4dd3aac3d781ace4eca598f0d480428bad7ce) supports saving `i32` subtraction. Both `--check` and the checks before timing compile `contrast.ceru` once and prepare the batch kernel and the [saved functions](../../crates/compute/whitebase-runner/examples/saved/mod.rs) from the same program.
+[Cargo.toml](../../Cargo.toml) pins [Cerune development revision 685fd214](https://github.com/Cerune-Lang/Cerune/tree/685fd2142fd2f789bbb4f3a11b899f9365792915), which supports saving `i32` subtraction. Both `--check` and the checks before timing compile `contrast.ceru` once and prepare the batch kernel and the [saved functions](../../crates/compute/whitebase-runner/examples/saved/mod.rs) from the same program.
 
 1. Reload IR and VM images in memory. Run the IR through HIR, MIR, SSA and four SSA passes applied individually. The VM runs its saved instructions. All eight functions must take two `i32` arguments, return an `i32` and retain a call depth limit of one.
 2. Call each function once per pixel for 67 valid pairs, 67 pairs with four overflows, then the original 67 pairs again. Positions 3 and 64 test `i32::MIN - 1`. Positions 4 and 66 test `i32::MAX - (-1)`. Each call is independent, so the check continues after a failed pixel.

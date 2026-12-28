@@ -38,6 +38,7 @@ impl CeruneNativeTarget {
 pub enum CeruneNativeAdapterError {
     Compilation(String),
     UnsupportedHost,
+    /// Kept for callers matching errors from earlier versions of this adapter.
     ObjcopyUnavailable,
     CompilerUnavailable,
     Io(String),
@@ -116,8 +117,7 @@ pub fn emit_add_scalar_f64_object_from(
 
 /// Ceruneが直接生成したNative Objectを実行するAdapterです。
 ///
-/// Native Object生成、symbol変換、共有ライブラリ構築、関数解決は
-/// `new()`で完了し、演算呼び出し中には行いません。
+/// Object の生成と共有リンク、関数の取得は最初の計算の前に完了します。
 pub struct CeruneNativeAdapter {
     #[cfg(any(
         all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
@@ -192,9 +192,7 @@ mod toolchain;
     all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
 ))]
 mod native {
-    use super::{
-        CeruneNativeAdapterError, CeruneNativeTarget, NativeInput, emit_add_scalar_f64_object_from,
-    };
+    use super::{CeruneNativeAdapterError, NativeInput};
 
     use std::{
         env, fs,
@@ -204,11 +202,11 @@ mod native {
     use libloading::Library;
     use tempfile::TempDir;
 
+    #[cfg(target_os = "windows")]
     const CERUNE_ADD_SCALAR_F64_SYMBOL: &str = "cerune_fn_add_0";
 
+    #[cfg(target_os = "windows")]
     const WHITEBASE_ADD_SCALAR_F64_SYMBOL_NAME: &str = "whitebase_cerune_add_scalar_f64";
-
-    const WHITEBASE_ADD_SCALAR_F64_SYMBOL: &[u8] = b"whitebase_cerune_add_scalar_f64";
 
     type AddScalarF64Function = unsafe extern "C" fn(f64, f64) -> f64;
 
@@ -221,7 +219,7 @@ mod native {
     impl NativeState {
         pub(super) fn add_scalar_f64(&self, lhs: f64, rhs: f64) -> f64 {
             // SAFETY:
-            // `prepare_native()`でWhitebase所有の固定C ABI名として
+            // `prepare_native()`で型が一致する C ABI 関数として
             // 共有ライブラリから解決済みです。
             unsafe { (self.add_scalar_f64)(lhs, rhs) }
         }
@@ -230,29 +228,39 @@ mod native {
     pub(super) fn prepare_native(
         input: NativeInput,
     ) -> Result<NativeState, CeruneNativeAdapterError> {
-        let object = emit_add_scalar_f64_object_from(host_target(), input)?;
+        #[cfg(target_os = "windows")]
+        let (object, name) = (
+            super::emit_add_scalar_f64_object_from(
+                super::CeruneNativeTarget::X86_64PcWindowsMsvc,
+                input,
+            )?,
+            WHITEBASE_ADD_SCALAR_F64_SYMBOL_NAME,
+        );
+        #[cfg(target_os = "linux")]
+        let (object, name) = {
+            let binary = input
+                .linux_library()
+                .and_then(|lib| lib.native_program().assemble())
+                .map_err(|err| CeruneNativeAdapterError::Compilation(err.message().to_owned()))?;
+            (binary.object, super::native_input::LINUX_ADD_SYMBOL)
+        };
 
         let workspace =
             tempfile::tempdir().map_err(|error| CeruneNativeAdapterError::Io(error.to_string()))?;
 
         let input = workspace.path().join(object_name());
-        let adapted = workspace.path().join(adapted_object_name());
         let library_path = workspace.path().join(shared_library_name());
 
         fs::write(&input, object)
             .map_err(|error| CeruneNativeAdapterError::Io(error.to_string()))?;
 
         #[cfg(target_os = "windows")]
-        adapt_windows_coff_symbol(&input, &adapted)?;
-
-        #[cfg(target_os = "linux")]
-        {
-            let globalized = workspace.path().join(global_object_name());
-
-            adapt_linux_object_symbols(&input, &globalized, &adapted)?;
-        }
-
-        link_shared_library(&adapted, &library_path)?;
+        let input = {
+            let adapted = workspace.path().join("cerune-whitebase.obj");
+            adapt_windows_coff_symbol(&input, &adapted)?;
+            adapted
+        };
+        link_shared_library(&input, &library_path)?;
 
         // SAFETY:
         // Whitebaseがこの処理中に生成・linkした共有ライブラリです。
@@ -260,11 +268,10 @@ mod native {
             .map_err(|error| CeruneNativeAdapterError::LibraryLoad(error.to_string()))?;
 
         // SAFETY:
-        // objcopyでglobal化し、Whitebase固定名へrenameした
-        // `f64, f64 -> f64` のC ABI関数です。
+        // Linux では公開時に型を確認し、Windows では COFF で名前を付けた加算関数を使います。
         let add_scalar_f64 = unsafe {
             let symbol: libloading::Symbol<AddScalarF64Function> = library
-                .get(WHITEBASE_ADD_SCALAR_F64_SYMBOL)
+                .get(name.as_bytes())
                 .map_err(|error| CeruneNativeAdapterError::SymbolLoad(error.to_string()))?;
 
             *symbol
@@ -417,47 +424,6 @@ mod native {
         fs::write(output, object).map_err(|error| CeruneNativeAdapterError::Io(error.to_string()))
     }
 
-    #[cfg(target_os = "linux")]
-    fn adapt_linux_object_symbols(
-        input: &Path,
-        globalized: &Path,
-        output: &Path,
-    ) -> Result<(), CeruneNativeAdapterError> {
-        let objcopy = find_objcopy()?;
-
-        let globalize = crate::toolchain::command(&objcopy)
-            .arg(format!("--globalize-symbol={CERUNE_ADD_SCALAR_F64_SYMBOL}"))
-            .arg(input)
-            .arg(globalized)
-            .output()
-            .map_err(|error| CeruneNativeAdapterError::Io(error.to_string()))?;
-
-        if !globalize.status.success() {
-            return Err(CeruneNativeAdapterError::AdaptationFailed(
-                String::from_utf8_lossy(&globalize.stderr).into_owned(),
-            ));
-        }
-
-        let redefine = crate::toolchain::command(&objcopy)
-        .arg(format!(
-            "--redefine-sym={CERUNE_ADD_SCALAR_F64_SYMBOL}={WHITEBASE_ADD_SCALAR_F64_SYMBOL_NAME}"
-        ))
-        .arg(globalized)
-        .arg(output)
-        .output()
-        .map_err(|error| {
-            CeruneNativeAdapterError::Io(error.to_string())
-        })?;
-
-        if !redefine.status.success() {
-            return Err(CeruneNativeAdapterError::AdaptationFailed(
-                String::from_utf8_lossy(&redefine.stderr).into_owned(),
-            ));
-        }
-
-        Ok(())
-    }
-
     #[cfg(target_os = "windows")]
     fn read_coff_u32(bytes: &[u8], offset: usize) -> Result<u32, CeruneNativeAdapterError> {
         let value = bytes.get(offset..offset + 4).ok_or_else(|| {
@@ -522,37 +488,6 @@ mod native {
         std::str::from_utf8(&name_field[..end])
             .map(str::to_owned)
             .map_err(|error| CeruneNativeAdapterError::AdaptationFailed(error.to_string()))
-    }
-
-    #[cfg(target_os = "linux")]
-    fn objcopy_candidates() -> Vec<PathBuf> {
-        let mut candidates = Vec::new();
-
-        if let Some(path) = env::var_os("WHITEBASE_CERUNE_NATIVE_OBJCOPY") {
-            candidates.push(path.into());
-        }
-
-        if let Some(path) = env::var_os("OBJCOPY") {
-            candidates.push(path.into());
-        }
-
-        candidates.push(PathBuf::from("llvm-objcopy"));
-        candidates.push(PathBuf::from("objcopy"));
-
-        candidates
-    }
-
-    #[cfg(target_os = "linux")]
-    fn find_objcopy() -> Result<PathBuf, CeruneNativeAdapterError> {
-        objcopy_candidates()
-            .into_iter()
-            .find(|tool| {
-                crate::toolchain::command(tool)
-                    .arg("--version")
-                    .output()
-                    .is_ok_and(|output| output.status.success())
-            })
-            .ok_or(CeruneNativeAdapterError::ObjcopyUnavailable)
     }
 
     fn compiler_candidates() -> Vec<PathBuf> {
@@ -633,16 +568,6 @@ mod native {
         Ok(())
     }
 
-    #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
-    const fn host_target() -> CeruneNativeTarget {
-        CeruneNativeTarget::X86_64PcWindowsMsvc
-    }
-
-    #[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
-    const fn host_target() -> CeruneNativeTarget {
-        CeruneNativeTarget::X86_64UnknownLinuxGnu
-    }
-
     #[cfg(target_os = "windows")]
     fn object_name() -> &'static str {
         "cerune.obj"
@@ -651,21 +576,6 @@ mod native {
     #[cfg(target_os = "linux")]
     fn object_name() -> &'static str {
         "cerune.o"
-    }
-
-    #[cfg(target_os = "linux")]
-    fn global_object_name() -> &'static str {
-        "cerune-global.o"
-    }
-
-    #[cfg(target_os = "windows")]
-    fn adapted_object_name() -> &'static str {
-        "cerune-whitebase.obj"
-    }
-
-    #[cfg(target_os = "linux")]
-    fn adapted_object_name() -> &'static str {
-        "cerune-whitebase.o"
     }
 
     #[cfg(target_os = "windows")]

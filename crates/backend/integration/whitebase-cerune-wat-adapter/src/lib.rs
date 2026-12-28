@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use wasmi::{Engine, F64, Linker, Module, Store, TypedFunc};
 
 #[cfg(not(target_arch = "wasm32"))]
-const WHITEBASE_ADD_SCALAR_F64_EXPORT: &str = "add";
+#[path = "../../scalar_library.rs"]
+mod scalar_library;
 
 const ADD_SCALAR_F64_SOURCE: &str = include_str!("../../add_scalar_f64.ceru");
 
@@ -60,13 +61,12 @@ impl fmt::Display for CeruneWatAdapterError {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn add_scalar_library() -> Result<String, CeruneWatAdapterError> {
-    let compilation = cerune_lang::modules::from_source(&format!("pub {ADD_SCALAR_F64_SOURCE}"))
+fn add_scalar_library() -> Result<cerune_lang::codegen::wat::library::Library, CeruneWatAdapterError>
+{
+    let compilation = cerune_lang::modules::from_source(scalar_library::SOURCE)
         .map_err(|e| CeruneWatAdapterError::Compilation(e.diagnostic.message().to_owned()))?;
-    let library =
-        cerune_lang::codegen::wat::emit_library(&compilation, &[WHITEBASE_ADD_SCALAR_F64_EXPORT])
-            .map_err(|e| CeruneWatAdapterError::HostGlue(e.message().to_owned()))?;
-    Ok(library.wat().to_owned())
+    cerune_lang::codegen::wat::emit_library(&compilation, &[scalar_library::NAME])
+        .map_err(|e| CeruneWatAdapterError::HostGlue(e.message().to_owned()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -79,11 +79,11 @@ pub struct CeruneWatAdapter {
 #[cfg(not(target_arch = "wasm32"))]
 impl CeruneWatAdapter {
     pub fn new() -> Result<Self, CeruneWatAdapterError> {
-        let wat = add_scalar_library()?;
+        let library = add_scalar_library()?;
 
         let engine = Engine::default();
 
-        let module = Module::new(&engine, wat.as_bytes())
+        let module = Module::new(&engine, library.wat().as_bytes())
             .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
 
         let mut store = Store::new(&engine, ());
@@ -93,7 +93,7 @@ impl CeruneWatAdapter {
             .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
 
         let add_scalar_f64 = instance
-            .get_typed_func::<(F64, F64), F64>(&store, WHITEBASE_ADD_SCALAR_F64_EXPORT)
+            .get_typed_func::<(F64, F64), F64>(&store, scalar_library::NAME)
             .map_err(|error| CeruneWatAdapterError::RuntimePreparation(error.to_string()))?;
 
         Ok(Self {
@@ -140,7 +140,16 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn library_exports_only_the_typed_add_function() {
-        let wat = add_scalar_library().unwrap();
+        use cerune_lang::codegen::wat::library::ScalarType::F64;
+        let library = add_scalar_library().unwrap();
+        let [add] = library.exports() else {
+            panic!("expected one WAT export")
+        };
+        assert_eq!(add.parameters(), &[F64, F64]);
+        assert_eq!(add.result(), F64);
+        let span = add.span();
+        assert_eq!(&scalar_library::SOURCE[span.start()..span.end()], "add");
+        let wat = library.wat();
         assert!(wat.contains(r#"(export "add" "#));
         assert_eq!(wat.matches("(export ").count(), 1);
         assert!(!wat.contains("(import "));

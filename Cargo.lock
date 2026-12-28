@@ -696,7 +696,7 @@ dependencies = [
 [[package]]
 name = "cerune-gpu"
 version = "0.1.0"
-source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=1cd4dd3aac3d781ace4eca598f0d480428bad7ce#1cd4dd3aac3d781ace4eca598f0d480428bad7ce"
+source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=685fd2142fd2f789bbb4f3a11b899f9365792915#685fd2142fd2f789bbb4f3a11b899f9365792915"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -708,7 +708,7 @@ dependencies = [
 [[package]]
 name = "cerune-lang"
 version = "0.12.0"
-source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=1cd4dd3aac3d781ace4eca598f0d480428bad7ce#1cd4dd3aac3d781ace4eca598f0d480428bad7ce"
+source = "git+https://github.com/Cerune-Lang/Cerune.git?rev=685fd2142fd2f789bbb4f3a11b899f9365792915#685fd2142fd2f789bbb4f3a11b899f9365792915"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -4323,7 +4323,7 @@ dependencies = [
 [[package]]
 name = "sashimi-assembler"
 version = "0.1.0"
-source = "git+https://github.com/Cerune-Lang/SASHIMI.git?rev=a91e3f73513a4cf335ea7f3ee19f957d0ba4015b#a91e3f73513a4cf335ea7f3ee19f957d0ba4015b"
+source = "git+https://github.com/Cerune-Lang/SASHIMI.git?rev=7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e#7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e"
 
 [[package]]
 name = "schemars"

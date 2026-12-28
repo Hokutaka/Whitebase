@@ -25,7 +25,7 @@ add_scalar_f64.ceru
 
 ## 実行する
 
-[開発環境](../../CONTRIBUTING.md)の準備後、Windows x64 では MSVC と Clang・LLD、Linux x64 では C/C++ コンパイラ、Clang と objcopy を用意します。Linux では先に `bash scripts/linux-native.sh release` を実行します。Windows でチェックアウトしたファイルを WSL で使う場合も、このスクリプトの改行は LF に揃えます。
+[開発環境](../../CONTRIBUTING.md)の準備後、Windows x64 では MSVC と Clang・LLD、Linux x64（GNU）では C/C++ コンパイラと Clang を用意します。Linux では先に `bash scripts/linux-native.sh release` を実行します。Windows でチェックアウトしたファイルを WSL で使う場合も、このスクリプトの改行は LF に揃えます。
 
 QBE 1.3 が PATH にない場合は、`WHITEBASE_QBE` に実行ファイルのパスを指定します。Windows は `amd64_win`、Linux は `amd64_sysv` を使います。複数の Clang がある場合は LLVM 用の `WHITEBASE_LLVM_CLANG` に、生成した LLVM IR を読める版を指定できます。
 
@@ -46,18 +46,21 @@ cargo run --locked --release -p whitebase-runner --example cerune_routes
 
 ## 関数を準備する
 
-[Cargo.toml](../../Cargo.toml) で Cerune のコミットを一つ指定し、全アダプターで使います。[Backend Bridge](../../crates/backend/integration/whitebase-backend-bridge/src/cerune.rs) が対応する演算と実行可否を Core に知らせます。
+[Cargo.toml](../../Cargo.toml) で全アダプターが使う Cerune を[開発版 685fd214](https://github.com/Cerune-Lang/Cerune/tree/685fd2142fd2f789bbb4f3a11b899f9365792915) に固定しています。[Backend Bridge](../../crates/backend/integration/whitebase-backend-bridge/src/cerune.rs) が対応する演算と実行可否を Core に知らせます。
 
 | 呼び方 | 時計を始める前に行う処理 |
 | --- | --- |
 | HIR・MIR・SSA・VM | `whitebase-cerune-vm-adapter` で `resolve_ir_function` または `resolve_function` を使い、実行する関数を保持する。最適化は選択した経路にだけ適用する |
-| C・LLVM・QBE・ASM | 呼出し用の名前で関数を公開し、共有ライブラリをビルドしてロードする |
-| Native Object | Windows では COFF、Linux では ELF の関数シンボルをホストから呼べる名前にしてリンクする |
+| C・LLVM・QBE | 呼出し用の名前で関数を公開し、共有ライブラリをビルドしてロードする |
+| Linux x64（GNU）の ASM・Native Object | [Cerune のライブラリ生成 API](https://github.com/Cerune-Lang/Cerune/blob/685fd2142fd2f789bbb4f3a11b899f9365792915/docs/design/native-library.ja.md) で `add` を公開する。呼出し規約が `Abi::Direct`、シンボルが `cerune_export_add`、引数2個と戻り値がすべて `f64` であることを確認してリンクする |
+| Windows x64 の ASM・Native Object | ASM には `add` にジャンプする入口を付ける。COFF では関数シンボルをホストから呼べる名前にしてリンクする |
 | WAT | 同じ関数に `pub` を付けて `emit_library` で `add` だけを公開し、wasmi で引数と戻り値の型を確認する |
+
+WAT と Linux の両経路は[公開用のソース](../../crates/backend/integration/scalar_library.rs)を共有します。宣言の位置は先頭の `pub ` を含めて数えます。Linux のリンクに渡す命令を調べるには `NativeInput::Mir.linux_library()?` でライブラリを作り、`native_program()` を読みます。`export_manifest()` には関数名、型、宣言位置が残ります。
 
 ### レジスタ再利用が効いた箇所を確かめる
 
-[命令を選ぶ処理](../../crates/backend/integration/native_input.rs)に、元の MIR、SSA を通した MIR、各最適化を1つずつ適用した4通りの MIR を渡します。6通りの入力それぞれで既定版とレジスタ再利用版を作り、ASM と Native Object から共有ライブラリを作ります。表の `register reuse` が再利用版です。
+[命令を選ぶ処理](../../crates/backend/integration/native_input.rs)では、元の MIR、SSA を通した MIR、SSA に最適化を1つずつ適用して戻した4通りの MIR を使います。6通りの入力それぞれで既定版とレジスタ再利用版を作ります。全12設定で ASM と Native Object からそれぞれ共有ライブラリを作ります。表の `register reuse` が再利用版です。
 
 今回の `add` では、Windows と Linux のどの入力でも書込み直後の読込みが2か所減ります。単体試験では `reused_loads()` で件数を確かめ、既定版と出自が一致し、ASM と Object の両方で命令列が変わることを調べます。下の計測値には、共有ライブラリを呼んで結果を受け取る時間も含まれます。
 
@@ -76,6 +79,8 @@ cargo run --locked --release -p whitebase-runner --example cerune_routes
 [ループの計算を移す例](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/docs/design/ssa-licm.ja.md)は1行分の画素を作ります。[レジスタ再利用の観測例](https://github.com/Cerune-Lang/Cerune/blob/4137e87aba321db6d0370c1874f0c050e21f1803/docs/design/native-encoder.ja.md)では、書込みと省いた読込みを両方確認できます。
 
 ## 1 呼出しあたりの平均時間
+
+下表は Linux でも ASM にジャンプ命令を追加し、ELF のシンボルを `objcopy` で変更していた時点の計測です。現在は Linux の両経路で `cerune_export_add` を直接呼びます。
 
 Ryzen 9 5950X、[Cerune 4137e87a](https://github.com/Cerune-Lang/Cerune/commit/4137e87aba321db6d0370c1874f0c050e21f1803)、Release ビルドで OS ごとに 3 回起動しました。各セルは、1 回の起動ごとに求めた平均時間 3 つの中央値です。Windows x64 は Rust 1.98.0、Linux x64 は WSL Ubuntu、Rust 1.97.1、LLVM 用 Clang 18 を使いました。
 
