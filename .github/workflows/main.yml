@@ -50,10 +50,12 @@ jobs:
             mingw-w64-ucrt-x86_64-nasm
             make
 
+      # A cache written by a PR can only be restored by that same PR. Reuse main on each check.
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Show environment
         shell: pwsh
@@ -137,6 +139,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Show environment
         run: |
@@ -219,6 +222,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-aarch64
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Install frontend dependencies
         working-directory: apps/whitebase-app
