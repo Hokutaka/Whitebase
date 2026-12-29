@@ -6,8 +6,9 @@ import {
 } from "./compute-client";
 
 import {
+  formatSpeedup,
   runWasmBenchmark,
-  type BackendResult,
+  summarizeTimings,
   type BenchmarkOperation,
   type BenchmarkPrecision,
   type BenchmarkReport,
@@ -460,31 +461,9 @@ function renderScalarF64Observation(report: ScalarF64Observation): void {
 }
 
 function renderBenchmarkReport(report: BenchmarkReport): void {
-  const completed = report.results.filter(
-    (
-      result,
-    ): result is BackendResult & {
-      meanNanoseconds: number;
-    } =>
-      result.status === "completed" &&
-      result.timingStatus === "measured" &&
-      typeof result.meanNanoseconds === "number",
-  );
-  const baseline =
-    completed.find((result) => result.backend === "Rust Scalar")
-      ?.meanNanoseconds ??
-    completed[0]?.meanNanoseconds ??
-    null;
-  const fastest = completed.reduce<
-    (BackendResult & { meanNanoseconds: number }) | null
-  >((current, result) => {
-    if (!current) {
-      return result;
-    }
-    return result.meanNanoseconds < current.meanNanoseconds ? result : current;
-  }, null);
+  const { fastest, speedups } = summarizeTimings(report);
   resultsBody.innerHTML = report.results
-    .map((result) => {
+    .map((result, index) => {
       if (result.status === "unavailable") {
         return `
           <tr>
@@ -523,10 +502,7 @@ function renderBenchmarkReport(report: BenchmarkReport): void {
           </tr>
         `;
       }
-      const speedup =
-        baseline !== null && typeof result.meanNanoseconds === "number"
-          ? baseline / result.meanNanoseconds
-          : null;
+      const speedup = speedups[index];
       const matches = result.matchesReference === true;
       return `
         <tr>
@@ -536,7 +512,7 @@ function renderBenchmarkReport(report: BenchmarkReport): void {
           <td>${formatDuration(result.minimumNanoseconds)}</td>
           <td>${formatDuration(result.maximumNanoseconds)}</td>
           <td class="speedup">
-            ${speedup === null ? "—" : `${speedup.toFixed(2)}x`}
+            ${escapeHtml(formatSpeedup(speedup))}
           </td>
           <td>
             <span class="badge ${matches ? "badge-ok" : "badge-error"}">
@@ -663,7 +639,7 @@ function setText(id: string, value: string): void {
 function formatDuration(
   nanoseconds: number | null | undefined,
 ): string {
-  if (nanoseconds == null) {
+  if (nanoseconds == null || !Number.isFinite(nanoseconds) || nanoseconds < 0) {
     return "—";
   }
   if (nanoseconds >= 1_000_000) {

@@ -321,6 +321,8 @@ Instead, it means the operation completed below the effective timer resolution, 
 
 Whitebase does not replace sub-resolution measurements with estimated timing values. It records that the duration could not be measured accurately.
 
+The app selects `Fastest` among completed runs that match the reference within tolerance and have a positive, finite measured mean. `Speedup` divides the mean for the displayed `Reference` by each qualifying mean. If the reference has no qualifying measurement, every speedup reads “—”. For example, with a 100 ns reference, a 50 ns match and a 10 ns mismatch, the 50 ns run wins at 2.00x. The table keeps the 10 ns measurement and its `MISMATCH` label for investigation.
+
 ### Scalar f64 observation
 
 Scalar `f64` observation is separate from benchmarking. It observes the relationship between decimal input strings and the `f64` result returned by each backend.
