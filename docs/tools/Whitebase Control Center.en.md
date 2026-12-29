@@ -6,6 +6,8 @@
 
 Run Cargo checks, formatting, Clippy, tests and builds from a native Windows or Linux window. The controls also start and stop Whitebase Server. The log shows command output, exit status and elapsed time.
 
+During Check All, Build All or Release All, Stop cancels the queued tasks and asks the command launched directly by Control Center to stop. Tools and servers launched by that command can keep running. The log shows the number of tasks skipped and any exit result observed before termination.
+
 ## Run from the repository root
 
 ```sh
