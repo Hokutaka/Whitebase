@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runWasmBenchmark } from "../src/benchmark.ts";
+import {
+  formatSpeedup,
+  runWasmBenchmark,
+  summarizeTimings,
+} from "../src/benchmark.ts";
 
 const request = {
   operation: "add-array",
@@ -80,4 +84,77 @@ test("releases workers on script and message errors", async (t) => {
     workers.map((worker) => worker.terminations),
     [1, 1, 1],
   );
+});
+
+function measured(backend, meanNanoseconds, matchesReference = true) {
+  return {
+    backend,
+    status: "completed",
+    timingStatus: "measured",
+    matchesReference,
+    meanNanoseconds,
+  };
+}
+
+test("a faster mismatch keeps its timing but cannot win or get a speedup", () => {
+  const rows = [
+    measured("Rust Scalar", 100),
+    measured("A", 10, false),
+    measured("B", 50),
+  ];
+  const summary = summarizeTimings({
+    referenceBackend: "Rust Scalar",
+    results: rows,
+  });
+  assert.equal(summary.fastest, rows[2]);
+  assert.deepEqual(summary.speedups, [1, null, 2]);
+  assert.equal(rows[1].meanNanoseconds, 10);
+});
+
+test("only the declared reference can supply the baseline", () => {
+  const first = measured("Rust Scalar", 4);
+  const reference = measured("Cerune VM", 1.5);
+  const report = { referenceBackend: "Cerune VM", results: [first, reference] };
+  assert.deepEqual(summarizeTimings(report).speedups, [0.375, 1]);
+  for (const rows of [
+    [first],
+    [first, { ...reference, matchesReference: false }],
+    [first, { ...reference, timingStatus: "too-fast-to-measure" }],
+  ]) {
+    const summary = summarizeTimings({ ...report, results: rows });
+    assert.equal(summary.fastest, first);
+    assert.deepEqual(
+      summary.speedups,
+      rows.map(() => null),
+    );
+  }
+});
+
+test("no winner when no row has both a match and a valid measurement", () => {
+  const row = measured("Rust Scalar", 1);
+  const results = [
+    { ...row, matchesReference: false },
+    { ...row, matchesReference: null },
+    { ...row, status: "failed" },
+    { ...row, status: "unavailable" },
+    { ...row, timingStatus: "too-fast-to-measure" },
+    ...[null, undefined, 0, -1, NaN, Infinity].map((meanNanoseconds) => ({
+      ...row,
+      meanNanoseconds,
+    })),
+  ];
+  assert.deepEqual(
+    summarizeTimings({ referenceBackend: row.backend, results }),
+    {
+      fastest: null,
+      speedups: results.map(() => null),
+    },
+  );
+});
+
+test("small positive ratios stay distinguishable from zero and missing data", () => {
+  assert.equal(formatSpeedup(100 / 25_000), "<0.01x");
+  assert.equal(formatSpeedup(0.005), "0.01x");
+  assert.equal(formatSpeedup(2), "2.00x");
+  assert.equal(formatSpeedup(null), "—");
 });

@@ -36,6 +36,40 @@ export interface BackendResult {
   error: string | null | undefined;
 }
 
+type MeasuredResult = BackendResult & { meanNanoseconds: number };
+
+function comparable(row: BackendResult): row is MeasuredResult {
+  return (
+    row.status === "completed" &&
+    row.timingStatus === "measured" &&
+    row.matchesReference === true &&
+    typeof row.meanNanoseconds === "number" &&
+    Number.isFinite(row.meanNanoseconds) &&
+    row.meanNanoseconds > 0
+  );
+}
+
+export function summarizeTimings(report: BenchmarkReport) {
+  const rows = report.results.filter(comparable);
+  const reference = rows.find((row) => row.backend === report.referenceBackend);
+  const fastest = rows.reduce<MeasuredResult | null>(
+    (best, row) =>
+      !best || row.meanNanoseconds < best.meanNanoseconds ? row : best,
+    null,
+  );
+  const speedups = report.results.map((row) => {
+    if (!reference || !comparable(row)) return null;
+    const ratio = reference.meanNanoseconds / row.meanNanoseconds;
+    return Number.isFinite(ratio) && ratio > 0 ? ratio : null;
+  });
+  return { fastest, speedups };
+}
+
+export function formatSpeedup(speedup: number | null): string {
+  if (speedup === null) return "—";
+  return speedup < 0.005 ? "<0.01x" : `${speedup.toFixed(2)}x`;
+}
+
 export type BenchmarkReply =
   { ok: true; report: BenchmarkReport } | { ok: false; error: string };
 
