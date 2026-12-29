@@ -334,7 +334,7 @@ input:not([type="radio"]):focus {
   opacity: 0.6;
 }
 
-.observation-summary {
+.observation-summary:not([hidden]) {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1.5fr;
   gap: 14px;
@@ -400,7 +400,7 @@ input:not([type="radio"]):focus {
   margin-top: 14px;
 }
 
-.summary {
+.summary:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 14px;

@@ -321,6 +321,8 @@ Whitebase Runner は、各 measured iteration を個別に計測します。
 
 Whitebase は、timer resolution 未満の実行時間を推定値へ置き換えず、観測不能であることをそのまま結果として扱います。
 
+画面の `Fastest` は、参照結果と許容誤差内で一致し、平均時間を正の有限値として計測できた行から選びます。`Speedup` は、画面の `Reference` に表示した経路の平均時間を各行の平均時間で割った値です。参照経路の有効な計測がないときは全行の倍率が「—」になります。例えば、参照経路が100 ns、一致した経路が50 ns、不一致の経路が10 nsなら、最速は50 nsで倍率は2.00xです。10 nsと `MISMATCH` も調査のため表に残ります。
+
 ### Scalar f64 observation
 
 Scalar `f64` observation は、Benchmark とは別に、入力された10進文字列と各 Backend の `f64` 加算結果を観測する機能です。

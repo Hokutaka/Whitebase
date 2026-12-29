@@ -664,8 +664,6 @@ impl Default for ControlCenterApp {
 
 impl eframe::App for ControlCenterApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.receive_events();
-
         let is_running = self.active_task.is_some() || self.active_sequence.is_some();
 
         egui::CentralPanel::default().show(ui, |ui| {
@@ -806,15 +804,15 @@ impl eframe::App for ControlCenterApp {
 
                 let stop_button = egui::Button::new("Stop");
 
-                if ui
+                let stop_clicked = ui
                     .add_enabled(is_running && self.stop_sender.is_some(), stop_button)
-                    .clicked()
-                {
-                    self.request_stop();
+                    .clicked();
+                if let Some(task) = self.receive_events(stop_clicked) {
+                    self.start_task_internal(task, false);
                 }
             });
 
-            if is_running {
+            if is_running || self.active_task.is_some() {
                 // ワーカースレッドから届いたログを定期的に受け取るため、
                 // 実行中は画面を再描画する。
                 ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -1005,6 +1003,12 @@ impl ControlCenterApp {
             let exit_status = loop {
                 match stop_receiver.try_recv() {
                     Ok(()) => {
+                        // The process can exit between polling ticks.
+                        match child.try_wait() {
+                            Ok(Some(status)) => break Ok(status),
+                            Ok(None) => {}
+                            Err(error) => break Err(error),
+                        }
                         let kill_result = child.kill();
                         let wait_result = child.wait();
                         let elapsed = started_at.elapsed();
@@ -1090,20 +1094,33 @@ impl ControlCenterApp {
             return;
         };
 
-        self.status = "Stopping...".to_owned();
-
-        if sender.send(()).is_err() {
-            self.status = "Failed to send stop request".to_owned();
+        // The worker may already be draining output or have queued Finished.
+        // Only the UI owns the pending tasks, so cancel them immediately.
+        if let Some(sequence) = self.active_sequence.take() {
+            self.log.push_str(&format!(
+                "\nStop requested for {}. Skipped {} pending task(s).\n",
+                sequence.label,
+                sequence.pending_tasks.len()
+            ));
         }
+        self.status = "Stopping...".to_owned();
+        let _ = sender.send(());
     }
 
-    fn receive_events(&mut self) {
+    fn receive_events(&mut self, stop_clicked: bool) -> Option<Task> {
+        // Handle the click before a completion can start another command in this frame.
+        if stop_clicked {
+            self.request_stop();
+        }
+
         let mut clear_receiver = false;
         let mut clear_stop_sender = false;
         let mut next_sequence_task = None;
         let mut completed_sequence_message = None;
 
         if let Some(receiver) = self.event_receiver.as_ref() {
+            // request_stop takes the sender until this worker reports its final result.
+            let stopping = self.stop_sender.is_none();
             loop {
                 match receiver.try_recv() {
                     Ok(WorkerEvent::Log(line)) => {
@@ -1113,7 +1130,9 @@ impl ControlCenterApp {
                         self.log.push('\n');
                     }
                     Ok(WorkerEvent::Ready { message }) => {
-                        self.status = message;
+                        if !stopping {
+                            self.status = message;
+                        }
                     }
 
                     Ok(WorkerEvent::Finished { success, message }) => {
@@ -1121,7 +1140,11 @@ impl ControlCenterApp {
                         clear_receiver = true;
                         clear_stop_sender = true;
 
-                        if success {
+                        if stopping && success {
+                            self.log.push_str(&format!("\n{message}\n"));
+                            self.status =
+                                "Current task finished before it could be stopped".to_owned();
+                        } else if success {
                             if let Some(sequence) = self.active_sequence.as_mut() {
                                 self.log.push('\n');
                                 self.log.push_str(&message);
@@ -1138,9 +1161,9 @@ impl ControlCenterApp {
                                 self.status = message;
                             }
                         } else {
+                            self.log.push_str(&format!("\n{message}\n"));
                             self.status = message;
                             self.active_sequence = None;
-                            self.log.push_str("\nProcess finished with an error.\n");
                         }
 
                         break;
@@ -1152,7 +1175,7 @@ impl ControlCenterApp {
                         self.active_sequence = None;
                         clear_receiver = true;
                         clear_stop_sender = true;
-                        self.log.push_str("\nTask stopped by user.\n");
+                        self.log.push_str(&format!("\n{}\n", self.status));
                         break;
                     }
 
@@ -1186,15 +1209,124 @@ impl ControlCenterApp {
             self.active_sequence = None;
         }
 
-        if let Some(task) = next_sequence_task {
-            self.start_task_internal(task, false);
-        }
+        next_sequence_task
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn success_advances_the_queue_once_when_running() {
+        let (events, receiver) = mpsc::channel();
+        let (stop, _stopped) = mpsc::channel();
+        let mut sequence = TaskSequence::check_all();
+        let active_task = sequence.pending_tasks.pop_front();
+        let next = *sequence.pending_tasks.front().unwrap();
+        let mut app = ControlCenterApp {
+            active_task,
+            active_sequence: Some(sequence),
+            event_receiver: Some(receiver),
+            stop_sender: Some(stop),
+            ..Default::default()
+        };
+        events
+            .send(WorkerEvent::Finished {
+                success: true,
+                message: "Task succeeded".to_owned(),
+            })
+            .unwrap();
+        assert_eq!(app.receive_events(false), Some(next));
+        assert_eq!(app.receive_events(false), None);
+    }
+
+    #[test]
+    fn stop_cancels_the_queue_even_if_the_worker_already_finished() {
+        for finished_first in [false, true] {
+            let (events, receiver) = mpsc::channel();
+            let (stop, stopped) = mpsc::channel();
+            let mut sequence = TaskSequence::check_all();
+            let mut app = ControlCenterApp {
+                active_task: sequence.pending_tasks.pop_front(),
+                active_sequence: Some(sequence),
+                event_receiver: Some(receiver),
+                stop_sender: Some(stop),
+                ..Default::default()
+            };
+            assert!(
+                !app.active_sequence
+                    .as_ref()
+                    .unwrap()
+                    .pending_tasks
+                    .is_empty()
+            );
+            let finish = || {
+                events
+                    .send(WorkerEvent::Finished {
+                        success: true,
+                        message: "Task succeeded".to_owned(),
+                    })
+                    .unwrap();
+            };
+            if finished_first {
+                finish();
+                drop(stopped);
+                assert_eq!(app.receive_events(true), None);
+            } else {
+                assert_eq!(app.receive_events(true), None);
+                stopped.try_recv().unwrap();
+                events
+                    .send(WorkerEvent::Log("Last line".to_owned()))
+                    .unwrap();
+                events
+                    .send(WorkerEvent::Ready {
+                        message: "Ready".to_owned(),
+                    })
+                    .unwrap();
+                assert!(app.active_sequence.is_none());
+                assert_eq!(app.receive_events(false), None);
+                assert_eq!(app.status, "Stopping...");
+                assert!(app.log.contains("Last line"));
+                finish();
+                assert_eq!(app.receive_events(false), None);
+            }
+            assert!(app.active_sequence.is_none());
+            assert!(app.active_task.is_none());
+            assert!(app.event_receiver.is_none());
+            assert!(app.stop_sender.is_none());
+            assert!(app.log.contains("Stop requested for Check All"));
+            assert!(app.log.contains("Task succeeded"));
+            assert_eq!(
+                app.status,
+                "Current task finished before it could be stopped"
+            );
+        }
+    }
+
+    #[test]
+    fn stop_preserves_the_worker_failure() {
+        let (events, receiver) = mpsc::channel();
+        let (stop, _stopped) = mpsc::channel();
+        let mut app = ControlCenterApp {
+            active_sequence: Some(TaskSequence::build_all()),
+            event_receiver: Some(receiver),
+            stop_sender: Some(stop),
+            ..Default::default()
+        };
+        app.request_stop();
+        events
+            .send(WorkerEvent::Finished {
+                success: false,
+                message: "Build failed".to_owned(),
+            })
+            .unwrap();
+        assert_eq!(app.receive_events(false), None);
+        assert_eq!(app.status, "Build failed");
+        assert!(app.log.contains("Build failed"));
+        assert!(app.active_sequence.is_none());
+        assert!(app.event_receiver.is_none());
+    }
 
     #[test]
     #[ignore = "requires an installed Japanese font"]

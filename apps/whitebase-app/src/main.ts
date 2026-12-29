@@ -6,8 +6,9 @@ import {
 } from "./compute-client";
 
 import {
+  formatSpeedup,
   runWasmBenchmark,
-  type BackendResult,
+  summarizeTimings,
   type BenchmarkOperation,
   type BenchmarkPrecision,
   type BenchmarkReport,
@@ -15,6 +16,7 @@ import {
 } from "./benchmark";
 import { observe_add_scalar_f64 as observeAddScalarF64Wasm } from "./wasm/whitebase_wasm";
 
+import { createReportRunner, errorMessage, type ApiError } from "./report";
 import "./styles.css";
 
 interface ScalarF64Request {
@@ -45,11 +47,6 @@ interface ScalarF64Observation {
   reference: F64Value;
   results: ScalarF64BackendResult[];
   allBackendsMatch: boolean;
-}
-
-interface ApiError {
-  code: string;
-  message: string;
 }
 
 function requireElement<T extends Element>(selector: string): T {
@@ -95,7 +92,7 @@ app.innerHTML = `
           <p class="eyebrow">F64 SCALAR</p>
           <h2>Addition observation</h2>
         </div>
-        <p id="observation-error" class="error-message"></p>
+        <p id="observation-error" class="error-message" role="alert"></p>
       </div>
       <form id="scalar-f64-form" class="observation-form">
         <label>
@@ -147,7 +144,7 @@ app.innerHTML = `
           <p id="benchmark-eyebrow" class="eyebrow">F32 / F64 ARRAY</p>
           <h2>Backend benchmark</h2>
         </div>
-        <p id="error-message" class="error-message"></p>
+        <p id="error-message" class="error-message" role="alert"></p>
       </div>
       <form id="benchmark-form">
         <fieldset class="operation-control">
@@ -238,7 +235,7 @@ app.innerHTML = `
         <strong id="summary-reference">-</strong>
       </div>
       <div class="metric">
-        <span>Iterations</span>
+        <span>Warmup / Iterations</span>
         <strong id="summary-iterations">-</strong>
       </div>
       <div class="metric">
@@ -322,47 +319,43 @@ void executionRoute.then(
 
 syncBenchmarkControls();
 
-observationForm.addEventListener("submit", async (event) => {
+const runReport = createReportRunner(observeButton, runButton, statusElement);
+
+observationForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const request: ScalarF64Request = {
-    lhs: readDecimalText("scalar-lhs"),
-    rhs: readDecimalText("scalar-rhs"),
-  };
-  setBusy(true, "observation");
-  observationError.textContent = "";
-  try {
-    const report = await executeScalarF64Observation(request);
-    renderScalarF64Observation(report);
-    statusElement.textContent = "Completed";
-  } catch (error) {
-    observationError.textContent = errorMessage(error);
-    statusElement.textContent = "Failed";
-  } finally {
-    setBusy(false, "observation");
-  }
+  void runReport(
+    observeButton,
+    {
+      summary: observationSummary,
+      rows: observationResultsBody,
+      error: observationError,
+    },
+    async () => {
+      const report = await executeScalarF64Observation({
+        lhs: readDecimalText("scalar-lhs"),
+        rhs: readDecimalText("scalar-rhs"),
+      });
+      renderScalarF64Observation(report);
+    },
+  );
 });
 
-benchmarkForm.addEventListener("submit", async (event) => {
+benchmarkForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const request: BenchmarkRequest = {
-    operation: readBenchmarkOperation(),
-    precision: readBenchmarkPrecision(),
-    inputLength: readNumber("input-length"),
-    warmupIterations: readNumber("warmup-iterations"),
-    measuredIterations: readNumber("measured-iterations"),
-  };
-  setBusy(true, "benchmark");
-  errorElement.textContent = "";
-  try {
-    const report = await executeBenchmark(request);
-    renderBenchmarkReport(report);
-    statusElement.textContent = "Completed";
-  } catch (error) {
-    errorElement.textContent = errorMessage(error);
-    statusElement.textContent = "Failed";
-  } finally {
-    setBusy(false, "benchmark");
-  }
+  void runReport(
+    runButton,
+    { summary, rows: resultsBody, error: errorElement },
+    async () => {
+      const report = await executeBenchmark({
+        operation: readBenchmarkOperation(),
+        precision: readBenchmarkPrecision(),
+        inputLength: readNumber("input-length"),
+        warmupIterations: readNumber("warmup-iterations"),
+        measuredIterations: readNumber("measured-iterations"),
+      });
+      renderBenchmarkReport(report);
+    },
+  );
 });
 
 function renderScalarF64Observation(report: ScalarF64Observation): void {
@@ -456,35 +449,12 @@ function renderScalarF64Observation(report: ScalarF64Observation): void {
         : `${completedCount} completed / ${failedCount} failed / bit mismatch`;
   setText("observation-decimal-reference", report.decimalReference);
   setText("observation-agreement", agreement);
-  observationSummary.hidden = false;
 }
 
 function renderBenchmarkReport(report: BenchmarkReport): void {
-  const completed = report.results.filter(
-    (
-      result,
-    ): result is BackendResult & {
-      meanNanoseconds: number;
-    } =>
-      result.status === "completed" &&
-      result.timingStatus === "measured" &&
-      typeof result.meanNanoseconds === "number",
-  );
-  const baseline =
-    completed.find((result) => result.backend === "Rust Scalar")
-      ?.meanNanoseconds ??
-    completed[0]?.meanNanoseconds ??
-    null;
-  const fastest = completed.reduce<
-    (BackendResult & { meanNanoseconds: number }) | null
-  >((current, result) => {
-    if (!current) {
-      return result;
-    }
-    return result.meanNanoseconds < current.meanNanoseconds ? result : current;
-  }, null);
+  const { fastest, speedups } = summarizeTimings(report);
   resultsBody.innerHTML = report.results
-    .map((result) => {
+    .map((result, index) => {
       if (result.status === "unavailable") {
         return `
           <tr>
@@ -523,10 +493,7 @@ function renderBenchmarkReport(report: BenchmarkReport): void {
           </tr>
         `;
       }
-      const speedup =
-        baseline !== null && typeof result.meanNanoseconds === "number"
-          ? baseline / result.meanNanoseconds
-          : null;
+      const speedup = speedups[index];
       const matches = result.matchesReference === true;
       return `
         <tr>
@@ -536,7 +503,7 @@ function renderBenchmarkReport(report: BenchmarkReport): void {
           <td>${formatDuration(result.minimumNanoseconds)}</td>
           <td>${formatDuration(result.maximumNanoseconds)}</td>
           <td class="speedup">
-            ${speedup === null ? "—" : `${speedup.toFixed(2)}x`}
+            ${escapeHtml(formatSpeedup(speedup))}
           </td>
           <td>
             <span class="badge ${matches ? "badge-ok" : "badge-error"}">
@@ -558,29 +525,18 @@ function renderBenchmarkReport(report: BenchmarkReport): void {
   setText("summary-precision", report.precision.toUpperCase());
   setText("summary-elements", report.inputLength.toLocaleString());
   setText("summary-reference", report.referenceBackend);
-  setText("summary-iterations", report.measuredIterations.toLocaleString());
+  setText(
+    "summary-iterations",
+    [report.warmupIterations, report.measuredIterations]
+      .map((n) => n.toLocaleString())
+      .join(" / "),
+  );
   setText(
     "summary-fastest",
     fastest
       ? `${fastest.backend} / ${formatDuration(fastest.meanNanoseconds)}`
       : "—",
   );
-  summary.hidden = false;
-}
-
-function setBusy(
-  running: boolean,
-  activeTask: "observation" | "benchmark",
-): void {
-  observeButton.disabled = running;
-  runButton.disabled = running;
-  observeButton.textContent =
-    running && activeTask === "observation" ? "OBSERVING..." : "OBSERVE";
-  runButton.textContent =
-    running && activeTask === "benchmark" ? "RUNNING..." : "RUN BENCHMARK";
-  if (running) {
-    statusElement.textContent = "Running";
-  }
 }
 
 function syncBenchmarkControls(): void {
@@ -663,7 +619,7 @@ function setText(id: string, value: string): void {
 function formatDuration(
   nanoseconds: number | null | undefined,
 ): string {
-  if (nanoseconds == null) {
+  if (nanoseconds == null || !Number.isFinite(nanoseconds) || nanoseconds < 0) {
     return "—";
   }
   if (nanoseconds >= 1_000_000) {
@@ -690,27 +646,6 @@ function escapeHtml(value: string): string {
   const element = document.createElement("div");
   element.textContent = value;
   return element.innerHTML;
-}
-
-function isApiError(error: unknown): error is ApiError {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string" &&
-    "message" in error &&
-    typeof error.message === "string"
-  );
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (isApiError(error)) {
-    return error.message;
-  }
-  return String(error);
 }
 
 async function executeScalarF64Observation(
